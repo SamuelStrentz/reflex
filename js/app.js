@@ -6,6 +6,7 @@ import { loadRef, searchRef, refAt, refByCode, refData } from './referentiel.js'
 import { lireTicket, interpreterTicket, preparerCandidats, trouverDenree } from './ticket.js';
 import { scanner } from './scanner.js';
 import { firebaseConfig } from './firebase-config.js';
+import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
 
 const VERSION = '2.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -19,6 +20,7 @@ const saveDraft = () => localStorage.setItem('reflex.draft', JSON.stringify(draf
 const ui = { tab: 'stock', sub: null, lieu: '', q: '', catQ: '', open: new Set() };
 const pk = { path: [], q: '', pendingEan: null, pendingNom: null };
 let fbUser = null, signOutFn = null, firebaseErreur = '';
+const fb = { fs: null, db: null, foyer: null, membres: [] };
 
 // =====================================================================
 // Rendu
@@ -203,6 +205,8 @@ const VIEWS = {
         if (a === 'catalogue') { ui.sub = 'catalogue'; ui.catQ = ''; render(); }
         if (a === 'relance' || a === 'express') { prefs[a] = !prefs[a]; savePrefs(); VIEWS.reglages.update(); }
         if (a === 'export') exporter();
+        if (a === 'partager') partagerCode();
+        if (a === 'rejoindre') rejoindreSheet();
         if (a === 'import') $('#re-file').click();
         if (a === 'logout' && await askConfirm('Se déconnecter de ce téléphone ?', 'Déconnexion')) signOutFn?.();
       };
@@ -218,12 +222,17 @@ const VIEWS = {
     },
     update() {
       $('#sync').innerHTML = syncPill();
-      const fb = store.backend?.mode === 'firebase';
+      const enLigne = store.backend?.mode === 'firebase';
       const sw = (on) => `<span class="switch ${on ? 'on' : ''}"></span>`;
       $('#re-body').innerHTML = `
         <div class="set-title">Compte et synchronisation</div>
-        <div class="set">${fb
-          ? `<div><span>☁️</span><span class="t">Synchronisé<small>${esc(fbUser?.email || '')} · projet ${esc(firebaseConfig?.projectId || '')}</small></span></div><button data-act="logout"><span>🚪</span><span class="t">Se déconnecter</span></button>`
+        <div class="set">${enLigne
+          ? `<div><span>☁️</span><span class="t">Synchronisé<small>${esc(fbUser?.email || '')} · projet ${esc(firebaseConfig?.projectId || '')}</small></span></div><button data-act="logout"><span>🚪</span><span class="t">Se déconnecter</span></button></div>
+        <div class="set-title">Foyer</div>
+        <div class="set">
+          <div><span>🏠</span><span class="t">Code du foyer : <b style="letter-spacing:.06em">${esc(fb.foyer || '…')}</b><small>${fb.membres.length} membre${fb.membres.length > 1 ? 's' : ''} : ${esc(fb.membres.join(', '))}</small></span></div>
+          <button data-act="partager"><span>📤</span><span class="t">Partager le code<small>L'autre membre le saisit dans « Rejoindre un foyer »</small></span></button>
+          <button data-act="rejoindre"><span>🔑</span><span class="t">Rejoindre un foyer<small>Saisis le code reçu pour partager le même stock</small></span></button>`
           : `<div><span>⚠️</span><span class="t">Mode local : pas de synchronisation<small>La version en ligne ne contient pas de configuration Firebase (js/firebase-config.js vaut null${firebaseErreur ? ' ou est invalide : ' + esc(firebaseErreur) : ''}). Les données restent sur ce téléphone.</small></span></div>`}</div>
         <div class="set-title">Catalogue</div>
         <div class="set"><button data-act="catalogue"><span>📚</span><span class="t">Denrées<small>${store.denrees.size} denrée${store.denrees.size > 1 ? 's' : ''} · ${store.eans.size} code${store.eans.size > 1 ? 's' : ''}-barres mémorisé${store.eans.size > 1 ? 's' : ''}</small></span><span>›</span></button></div>
@@ -1164,6 +1173,48 @@ function exporter() {
 }
 
 // =====================================================================
+// Foyer partagé
+// =====================================================================
+async function partagerCode() {
+  const txt = `Rejoins notre stock sur Reflex : Réglages → Rejoindre un foyer → code ${fb.foyer}`;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Reflex', text: txt });
+    else { await navigator.clipboard.writeText(fb.foyer); toast('Code copié'); }
+  } catch { /* partage annulé */ }
+}
+
+function rejoindreSheet() {
+  openSheet((s) => {
+    let fusion = true;
+    const draw = () => {
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">🔑</span><div><h2>Rejoindre un foyer</h2><small>Vous partagerez le même stock, les mêmes courses et le même historique</small></div></div>
+        <div class="card"><label class="field"><span>Code du foyer</span><input id="jf-code" placeholder="XXXXX-XXXXX" autocapitalize="characters" autocomplete="off" style="letter-spacing:.08em;font-size:18px"></label>
+        <div class="field"><span>Ton stock actuel</span><div class="seg"><button type="button" data-f="1" class="${fusion ? 'on' : ''}">L'ajouter au foyer</button><button type="button" data-f="0" class="${fusion ? '' : 'on'}">Ne pas le reprendre</button></div></div>
+        <p class="hint">${fusion ? 'Tes denrées, lots, historique et courses sont copiés dans le foyer. Les denrées de même nom sont regroupées.' : 'Tu repars du stock du foyer. Ton stock actuel reste dans ton ancien foyer.'}</p></div>
+        <div class="actions"><button class="btn" data-n>Annuler</button><button class="btn primary" data-y>Rejoindre</button></div>`;
+      s.el.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => { const c = $('#jf-code').value; fusion = b.dataset.f === '1'; draw(); $('#jf-code').value = c; }; });
+      s.el.querySelector('[data-n]').onclick = () => s.close();
+      s.el.querySelector('[data-y]').onclick = async () => {
+        const code = normCode($('#jf-code').value);
+        if (!/^[A-Z0-9]{5}-[A-Z0-9]{5}$/.test(code)) return toast('Code invalide (10 caractères)');
+        if (!navigator.onLine) return toast('Connexion internet nécessaire');
+        const b = s.el.querySelector('[data-y]'); b.disabled = true; b.textContent = 'Connexion…';
+        try {
+          const r = await rejoindreFoyer(fb.fs, fb.db, fbUser, code, fb.foyer, fusion);
+          toast(`Foyer rejoint${r.copies ? ` : ${r.copies} éléments ajoutés, ${r.regroupees} denrée${r.regroupees > 1 ? 's' : ''} regroupée${r.regroupees > 1 ? 's' : ''}` : ''}`, null, null, 4000);
+          setTimeout(() => location.reload(), 1800);
+        } catch (e) {
+          console.error(e);
+          b.disabled = false; b.textContent = 'Rejoindre';
+          toast(e.code === 'permission-denied' ? 'Refusé : vérifie les règles Firestore' : e.message, null, null, 6000);
+        }
+      };
+    };
+    draw();
+  });
+}
+
+// =====================================================================
 // Démarrage
 // =====================================================================
 // Données saisies en mode local avant la connexion : proposer de les envoyer dans la base partagée
@@ -1193,10 +1244,25 @@ async function startFirebase() {
       }
     };
     signOutFn = () => authM.signOut(auth).then(() => location.reload());
-    authM.onAuthStateChanged(auth, (u) => {
+    fb.fs = fs; fb.db = db;
+    authM.onAuthStateChanged(auth, async (u) => {
       if (u) {
-        if (fbUser?.uid !== u.uid) { fbUser = u; store.start(store.firebase(fs, db, u.uid)); proposerMigration(); }
-        $('#login').hidden = true; render();
+        $('#login').hidden = true;
+        if (fbUser?.uid !== u.uid) {
+          fbUser = u;
+          try {
+            const r = await resoudreFoyer(fs, db, u);
+            fb.foyer = r.foyer;
+            store.start(store.firebase(fs, db, ['reflex_foyers', r.foyer]));
+            fs.onSnapshot(fs.doc(db, 'reflex_foyers', r.foyer), (d) => { const x = d.data() || {}; fb.membres = (x.membres || []).map((id) => x.noms?.[id] || id); render(); }, () => {});
+            if (r.cree) toast(r.reprises ? `Foyer créé, ${r.reprises} éléments repris` : 'Foyer créé : partage son code depuis Réglages', null, null, 5000);
+            proposerMigration();
+          } catch (e) {
+            console.error(e);
+            toast('Accès au foyer impossible : ' + (e.code === 'permission-denied' ? 'règles Firestore à mettre à jour' : e.message), null, null, 8000);
+          }
+        }
+        render();
       } else { fbUser = null; $('#login').hidden = false; }
     });
   } catch (e) {

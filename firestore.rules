@@ -1,7 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Reflex : chaque compte n'accède qu'à ses propres données
+
+    // ---- Reflex ----
+    // Profil : chaque compte connaît son foyer
+    match /reflex_users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Foyer partagé : lecture du document par son code (non listable),
+    // création par son premier membre, ajout de soi-même avec le code
+    match /reflex_foyers/{foyer} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.membres == [request.auth.uid];
+      allow update: if request.auth != null && (
+        request.auth.uid in resource.data.membres
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['membres', 'noms'])
+            && request.resource.data.membres.hasAll(resource.data.membres)
+            && request.resource.data.membres.removeAll(resource.data.membres).hasOnly([request.auth.uid]))
+      );
+
+      // Stock, historique, courses… : réservés aux membres
+      match /{document=**} {
+        allow read, write: if request.auth != null
+          && request.auth.uid in get(/databases/$(database)/documents/reflex_foyers/$(foyer)).data.membres;
+      }
+    }
+
+    // Ancienne version (lot 1-2) : lue une fois pour reprendre les données dans le foyer
     match /reflex/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }

@@ -32,10 +32,10 @@ class LocalBackend {
 }
 
 class FirebaseBackend {
-  constructor(fs, db, uidUser) { this.mode = 'firebase'; this.fs = fs; this.db = db; this.uid = uidUser; this.unsubs = []; }
+  constructor(fs, db, base) { this.mode = 'firebase'; this.fs = fs; this.db = db; this.base = base; this.unsubs = []; }
   listen(col, cb) {
     const { collection, onSnapshot } = this.fs;
-    const un = onSnapshot(collection(this.db, 'reflex', this.uid, col), { includeMetadataChanges: true }, (snap) => {
+    const un = onSnapshot(collection(this.db, ...this.base, col), { includeMetadataChanges: true }, (snap) => {
       const m = new Map();
       snap.forEach((d) => m.set(d.id, d.data()));
       this.pending = snap.metadata.hasPendingWrites;
@@ -49,7 +49,7 @@ class FirebaseBackend {
     for (let i = 0; i < ops.length; i += 450) {
       const b = writeBatch(this.db);
       for (const op of ops.slice(i, i + 450)) {
-        const ref = doc(this.db, 'reflex', this.uid, op.col, op.id);
+        const ref = doc(this.db, ...this.base, op.col, op.id);
         if (op.type === 'set') b.set(ref, op.data); else b.delete(ref);
       }
       b.commit().catch((e) => { console.error(e); window.dispatchEvent(new CustomEvent('reflex-error', { detail: e.message })); });
@@ -71,7 +71,7 @@ export const store = {
     for (const col of COLS) backend.listen(col, (m) => { this[col] = m; this._emit(col); });
   },
   local() { return new LocalBackend(); },
-  firebase(fs, db, u) { return new FirebaseBackend(fs, db, u); },
+  firebase(fs, db, base) { return new FirebaseBackend(fs, db, base); },
 
   // ----- Lecture -----
   uniteDe(d) { return d.mode === 'unite' ? 'u' : (d.unite || 'g'); },

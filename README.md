@@ -50,8 +50,9 @@ C'est qu'elle tourne en **mode local** (Réglages → « Mode local : pas de syn
 2. **Firebase** (on peut réutiliser le projet d'Ostel) :
    - copier la config de l'appli web dans `js/firebase-config.js` ;
    - *Authentication* : fournisseur Google activé, et `<ton-pseudo>.github.io` dans les domaines autorisés (déjà fait si c'est le projet d'Ostel) ;
-   - *Firestore → Règles* : **ajouter** le bloc `match /reflex/...` de `firestore.rules` aux règles existantes (ne pas écraser celles d'Ostel).
-3. Sur chaque téléphone : ouvrir l'URL, « Ajouter à l'écran d'accueil », se connecter avec l'adresse commune.
+   - *Firestore → Règles* : **ajouter** les blocs Reflex de `firestore.rules` (`reflex_users`, `reflex_foyers`, `reflex`) aux règles existantes, sans écraser celles d'Ostel.
+3. Sur chaque téléphone : ouvrir l'URL, « Ajouter à l'écran d'accueil », se connecter avec son compte Google.
+4. **Foyer partagé** : à la première connexion, chaque compte reçoit un foyer (code `XXXXX-XXXXX`). Le premier membre partage son code (Réglages → Foyer → Partager le code), l'autre le saisit dans « Rejoindre un foyer », en choisissant d'y ajouter ou non son stock actuel (les denrées de même nom sont regroupées).
 
 Tant que `firebaseConfig` vaut `null`, l'appli fonctionne en mode local (données sur le téléphone uniquement), pratique pour tester.
 
@@ -62,6 +63,7 @@ index.html            coquille de l'appli
 css/app.css           styles (bleu nuit #14204a)
 js/app.js             écrans et interactions
 js/store.js           données : modèle de stock, lots, entrées, Firebase / local
+js/foyer.js           foyer partagé : création, code, adhésion, fusion des stocks
 js/categories.js      arbre des catégories, lieux, émojis, poids moyens par unité
 js/off.js             identification EAN via Open Food Facts
 js/referentiel.js     recherche dans le référentiel de denrées
@@ -74,7 +76,10 @@ sw.js                 cache hors ligne
 boite-a-idees/        idées et lots à venir
 ```
 
-## Modèle de données (Firestore : `reflex/{uid}/…`)
+## Modèle de données (Firestore : `reflex_foyers/{code}/…`)
+
+`reflex_users/{uid}` indique le foyer de chaque compte ; `reflex_foyers/{code}` porte la liste des membres. Seuls les membres lisent et écrivent le stock du foyer.
+
 
 | Collection | Contenu |
 |---|---|

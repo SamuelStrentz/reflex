@@ -35,7 +35,7 @@ class FirebaseBackend {
   constructor(fs, db, base) { this.mode = 'firebase'; this.fs = fs; this.db = db; this.base = base; this.unsubs = []; }
   listen(col, cb) {
     const { collection, onSnapshot } = this.fs;
-    const un = onSnapshot(collection(this.db, ...this.base, col), { includeMetadataChanges: true }, (snap) => {
+    const un = onSnapshot(collection(this.db, ...this.base, col), (snap) => {
       const m = new Map();
       snap.forEach((d) => m.set(d.id, d.data()));
       this.pending = snap.metadata.hasPendingWrites;
@@ -159,7 +159,7 @@ export const store = {
         const q = lg.nb * lg.contenance;
         lot = { denreeId, lieu: lg.lieu, unite, contenance: lg.contenance, qteInit: q, qte: q };
       }
-      Object.assign(lot, clean({ dlc: lg.dlc || undefined, prix: lg.prix ?? undefined, dateEntree: now, entreeId }));
+      Object.assign(lot, clean({ dlc: lg.dlc || undefined, prix: lg.prix ?? undefined, dateEntree: now, entreeId, entame: lg.entame || undefined }));
       ops.push({ type: 'set', col: 'lots', id: lotId, data: lot });
       ops.push({ type: 'set', col: 'mouvements', id: uid(), data: { type: 'entree', denreeId, qte: lot.qteInit, unite, date: now, lotId, entreeId } });
       if (lg.ean) {
@@ -171,7 +171,7 @@ export const store = {
       if (lg.prix) total += lg.prix;
       snap.push(clean({ denreeId, nom: d.nom, emoji: d.emoji, cat2: d.cat2, mode: d.mode, unite, nb: lg.nb, contenance: lot.contenance, qte: lot.qteInit,
         poids: d.mode === 'unite' ? Math.round(lot.poidsUnitaire * lg.nb) : undefined, poidsPese: lot.poidsPese || undefined,
-        lieu: lg.lieu, prix: lg.prix ?? undefined, dlc: lg.dlc || undefined, ean: lg.ean || undefined, lotId }));
+        lieu: lg.lieu, prix: lg.prix ?? undefined, dlc: lg.dlc || undefined, ean: lg.ean || undefined, entame: lg.entame || undefined, lotId }));
     }
     ops.push({ type: 'set', col: 'entrees', id: entreeId, data: clean({ date: now, lignes: snap, total: total || undefined, magasin: magasin ? clean(magasin) : undefined }) });
     this.backend.commit(ops);
@@ -180,7 +180,7 @@ export const store = {
 
   // Sortie de stock : on puise d'abord dans le contenant entamé, puis par DLC, puis par ancienneté
   sortie(denreeId, qte, type = 'sortie', motif) {
-    const lots = this.lotsDe(denreeId).filter((l) => l.qte > 1e-6).sort(ordreConso);
+    const lots = this.lotsDe(denreeId).filter((l) => l.qte > 1e-6 && !l.entame).sort(ordreConso);
     let reste = qte;
     const ops = [];
     let pris = 0;
@@ -199,9 +199,28 @@ export const store = {
     return pris;
   },
 
-  // Correction : on fixe le total restant de la denrée
-  corriger(denreeId, nouveauTotal) {
+  // « Tout est fini » : tous les lots de la denrée sortent, entamés compris
+  terminer(denreeId, type = 'sortie', motif) {
     const lots = this.lotsDe(denreeId).filter((l) => l.qte > 1e-6);
+    if (!lots.length) return 0;
+    const d = this.denrees.get(denreeId);
+    const ops = lots.map((l) => ({ type: 'del', col: 'lots', id: l.id }));
+    const qte = round(lots.reduce((s, l) => s + l.qte, 0));
+    ops.push({ type: 'set', col: 'mouvements', id: uid(), data: clean({ type, motif, denreeId, qte, unite: this.uniteDe(d), date: new Date().toISOString(), entames: lots.filter((l) => l.entame).length || undefined }) });
+    this.backend.commit(ops);
+    return qte;
+  },
+
+  // Lot entamé terminé
+  terminerLot(lotId) {
+    const l = this.lots.get(lotId); if (!l) return;
+    this.backend.commit([{ type: 'del', col: 'lots', id: lotId },
+      { type: 'set', col: 'mouvements', id: uid(), data: { type: 'sortie', denreeId: l.denreeId, qte: l.qte, unite: l.unite, date: new Date().toISOString(), entame: true } }]);
+  },
+
+  // Correction : on fixe le total restant de la denrée (hors lots entamés)
+  corriger(denreeId, nouveauTotal) {
+    const lots = this.lotsDe(denreeId).filter((l) => l.qte > 1e-6 && !l.entame);
     const actuel = lots.reduce((s, l) => s + l.qte, 0);
     const diff = round(nouveauTotal - actuel);
     if (Math.abs(diff) < 1e-6) return;
@@ -264,9 +283,10 @@ export const store = {
     const out = [];
     for (const [id, d] of this.denrees) {
       if (!(d.seuil > 0)) continue;
-      const total = this.lotsDe(id).reduce((s, l) => s + l.qte, 0);
+      const lots = this.lotsDe(id);
       const ref = this.refContenance(id);
-      const enStock = total / ref; // en contenants ou unités
+      const total = lots.filter((l) => !l.entame).reduce((s, l) => s + l.qte, 0);
+      const enStock = total / ref + lots.filter((l) => l.entame).length * 0.5; // en contenants ou unités (entamé = ½)
       if (enStock < d.seuil - 1e-6) out.push({ id, denree: d, enStock, manque: Math.ceil(d.seuil - enStock - 1e-6), ref });
     }
     return out.sort((a, b) => a.enStock / a.denree.seuil - b.enStock / b.denree.seuil);
@@ -328,8 +348,10 @@ function ordreConso(a, b) {
   return (a.dateEntree || '').localeCompare(b.dateEntree || '');
 }
 
-export function agreger(d, lots) {
+export function agreger(d, tous) {
   const unite = d.mode === 'unite' ? 'u' : (d.unite || 'g');
+  const entames = tous.filter((l) => l.entame).length;
+  const lots = tous.filter((l) => !l.entame);
   const total = round(lots.reduce((s, l) => s + l.qte, 0));
   const dlcs = lots.map((l) => l.dlc).filter(Boolean).sort();
   let nbContenants = 0, jauge = 0;
@@ -347,5 +369,7 @@ export function agreger(d, lots) {
     jauge = minFrac ?? (total > 0 ? 1 : 0);
   }
   const contenances = [...new Set(lots.map((l) => l.contenance))];
-  return { unite, total, nbContenants, jauge: Math.max(0, Math.min(1, jauge)), dlcMin: dlcs[0] || null, contenance: contenances.length === 1 ? contenances[0] : null };
+  const dlcTous = tous.map((l) => l.dlc).filter(Boolean).sort();
+  if (!lots.length && entames) jauge = 0.5;
+  return { unite, total, nbContenants: nbContenants + (unite === 'u' ? 0 : entames), entames, jauge: Math.max(0, Math.min(1, jauge)), dlcMin: dlcTous[0] || null, contenance: contenances.length === 1 ? contenances[0] : null };
 }

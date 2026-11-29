@@ -8,7 +8,7 @@ import { scanner } from './scanner.js';
 import { firebaseConfig } from './firebase-config.js';
 import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
 
-const VERSION = '3.0.0';
+const VERSION = '3.1.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
@@ -97,9 +97,9 @@ const VIEWS = {
       const items = q ? all.filter((s) => norm(s.denree.nom).includes(q)) : all;
       $('#st-sub').textContent = `${all.length} denrée${all.length > 1 ? 's' : ''} en stock`;
       if (!items.length) {
-        $('#stock-list').innerHTML = all.length || q
+        setHTML($('#stock-list'), all.length || q
           ? '<div class="empty">Rien ne correspond.</div>'
-          : `<div class="empty"><b>${ui.lieu ? 'Rien ici pour le moment' : 'Le stock est vide'}</b>Appuie sur ＋ en bas pour rentrer tes courses : scan du code-barres ou choix par catégorie.</div>`;
+          : `<div class="empty"><b>${ui.lieu ? 'Rien ici pour le moment' : 'Le stock est vide'}</b>Appuie sur ＋ en bas pour rentrer tes courses : scan du code-barres ou choix par catégorie.</div>`);
         return;
       }
       const ordre = new Map(); CATEGORIES.forEach((c, i) => c.sous.forEach((s, j) => ordre.set(s.id, i * 100 + j)));
@@ -110,7 +110,7 @@ const VIEWS = {
         if (!sub.length) continue;
         html += `<div class="section"><h3>${c.emoji} ${c.nom}</h3><div class="grid">${sub.map(tileStock).join('')}</div></div>`;
       }
-      $('#stock-list').innerHTML = html;
+      setHTML($('#stock-list'), html);
     },
   },
 
@@ -132,7 +132,7 @@ const VIEWS = {
       $('#sync').innerHTML = syncPill();
       const es = store.entreesTriees();
       $('#hi-sub').textContent = `${es.length} entrée${es.length > 1 ? 's' : ''} de stock`;
-      if (!es.length) { $('#hi-list').innerHTML = '<div class="empty"><b>Aucune entrée</b>Chaque passage en caisse validé apparaîtra ici, avec les quantités et les prix.</div>'; return; }
+      if (!es.length) { setHTML($('#hi-list'), '<div class="empty"><b>Aucune entrée</b>Chaque passage en caisse validé apparaîtra ici, avec les quantités et les prix.</div>'); return; }
       let html = '', mois = '';
       for (const e of es) {
         const m = fmtDate(e.date, { month: 'long', year: 'numeric' });
@@ -151,7 +151,7 @@ const VIEWS = {
             <span>${l.prix ? fmtPrix(l.prix) : ''}</span></div>`).join('')}
             <div class="hl"><span class="t"></span><button class="link" data-annuler="${e.id}">Annuler cette entrée</button></div></div></div>`;
       }
-      $('#hi-list').innerHTML = html;
+      setHTML($('#hi-list'), html);
     },
   },
 
@@ -189,10 +189,10 @@ const VIEWS = {
           return `<div class="item"><span class="e">${emo(m.denree)}</span><button class="t" data-stock="${m.id}" style="text-align:left"><b>${esc(m.denree.nom)}</b><small>Reste ${reste} · seuil ${num(m.denree.seuil, 1)}</small></button>
             ${dans.has(m.id) ? '<span class="tag">Dans la liste</span>' : `<button class="chip small" data-manq="${m.id}">＋ Liste</button>`}</div>`;
         }).join('')}</div><div class="month"><span>Liste</span></div>` : '';
-      $('#co-list').innerHTML = htmlManq + (cs.length ? cs.map((c) => `<button class="ck ${c.fait ? 'done' : ''}" data-co="${c.id}"><span class="box">${c.fait ? '✓' : ''}</span>${esc(c.texte)}</button>`).join('')
+      setHTML($('#co-list'), htmlManq + (cs.length ? cs.map((c) => `<button class="ck ${c.fait ? 'done' : ''}" data-co="${c.id}"><span class="box">${c.fait ? '✓' : ''}</span>${esc(c.texte)}</button>`).join('')
         : '<div class="empty">La liste est vide.</div>')
         + (faits ? `<div style="padding:4px 16px"><button class="btn block" id="co-clear">Effacer les ${faits} article${faits > 1 ? 's' : ''} cochés</button></div>` : '')
-        + (manq.length ? '' : '<div class="note">Astuce : renseigne un stock minimum sur les denrées (fiche de la denrée → Modifier). Sous ce seuil, elles apparaissent ici en manquants.</div>');
+        + (manq.length ? '' : '<div class="note">Astuce : renseigne un stock minimum sur les denrées (fiche de la denrée → Modifier). Sous ce seuil, elles apparaissent ici en manquants.</div>'));
     },
   },
 
@@ -226,7 +226,7 @@ const VIEWS = {
       $('#sync').innerHTML = syncPill();
       const enLigne = store.backend?.mode === 'firebase';
       const sw = (on) => `<span class="switch ${on ? 'on' : ''}"></span>`;
-      $('#re-body').innerHTML = `
+      setHTML($('#re-body'), `
         <div class="set-title">Compte et synchronisation</div>
         <div class="set">${enLigne
           ? `<div><span>☁️</span><span class="t">Synchronisé<small>${esc(fbUser?.email || '')} · projet ${esc(firebaseConfig?.projectId || '')}</small></span></div><button data-act="logout"><span>🚪</span><span class="t">Se déconnecter</span></button></div>
@@ -246,7 +246,7 @@ const VIEWS = {
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 3<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract</small></span></div></div>`;
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 3<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract</small></span></div></div>`);
     },
   },
 
@@ -266,7 +266,7 @@ const VIEWS = {
     update() {
       const q = norm(ui.catQ);
       const ds = [...store.denrees.entries()].map(([id, d]) => ({ id, ...d })).filter((d) => !q || norm(d.nom).includes(q)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-      if (!ds.length) { $('#ca-list').innerHTML = '<div class="empty">Aucune denrée. Elles se créent toutes seules à la première entrée de stock.</div>'; return; }
+      if (!ds.length) { setHTML($('#ca-list'), '<div class="empty">Aucune denrée. Elles se créent toutes seules à la première entrée de stock.</div>'); return; }
       let html = '';
       for (const c of [...CATEGORIES, { id: null, nom: 'Sans catégorie' }]) {
         const sub = ds.filter((d) => (cat2(d.cat2)?.parent.id ?? null) === c.id);
@@ -277,7 +277,7 @@ const VIEWS = {
           return `<button class="item" data-den="${d.id}"><span class="e">${emo(d)}</span><span class="t"><b>${esc(d.nom)}</b><small>${cat2(d.cat2)?.nom || ''} · ${d.mode === 'unite' ? `à l'unité (${d.poidsUnitaire || '?'} g)` : 'au contenant'}</small></span><span class="r">${tot}</span></button>`;
         }).join('')}</div>`;
       }
-      $('#ca-list').innerHTML = html;
+      setHTML($('#ca-list'), html);
     },
   },
 };
@@ -288,12 +288,13 @@ function tileStock(s) {
   const badge = s.unite !== 'u' && s.nbContenants > 1 ? `×${s.nbContenants}` : '';
   const j = joursAvant(s.dlcMin);
   const dlc = j !== null && j <= 3 ? `<span class="dlc">${j < 0 ? 'Périmé' : j === 0 ? 'DLC aujourd\'hui' : `DLC J-${j}`}</span>` : '';
-  return `<button class="tile" data-den="${s.id}"><div class="jar"><div class="fill ${s.jauge < 0.25 ? 'low' : ''}" style="height:${pct}%"></div>
+  return `<button class="tile" data-den="${s.id}"><div class="jar"><div class="fill ${!s.total && s.entames ? 'unk' : s.jauge < 0.25 ? 'low' : ''}" style="height:${pct}%"></div>
     <span class="emo">${emo(d)}</span>${badge ? `<span class="badge">${badge}</span>` : ''}</div>
-    <div class="nm">${esc(d.nom)}</div><div class="qt">${fmtQte(s.total, s.unite)}</div>${dlc}${manquantsIds.has(s.id) ? '<span class="manq">Sous le seuil</span>' : ''}</button>`;
+    <div class="nm">${esc(d.nom)}</div><div class="qt">${s.total ? fmtQte(s.total, s.unite) + (s.entames ? ' + entamé' : '') : 'Entamé'}</div>${dlc}${manquantsIds.has(s.id) ? '<span class="manq">Sous le seuil</span>' : ''}</button>`;
 }
 
 function qteLigne(l) {
+  if (l.entame) return (l.mode === 'unite' ? `${num(l.nb, 1)} u` : `${l.nb} × ${fmtQte(l.contenance, l.unite)}`) + ' · entamé';
   if (l.mode === 'unite') return `${num(l.nb, 1)} u${l.poids ? ` · ${l.poidsPese ? '' : '≈ '}${fmtQte(l.poids, 'g')}` : ''}`;
   return `${l.nb} × ${fmtQte(l.contenance, l.unite)}`;
 }
@@ -302,22 +303,34 @@ function qteLigne(l) {
 // Feuilles, confirmations, toasts, bouton retour Android
 // =====================================================================
 const sheets = [];
-// Bouton retour Android : une seule entrée d'historique « armée » tant qu'une couche (feuille, entrée, scanner) est ouverte
-let skipPop = 0, armed = false;
-const nbLayers = () => sheets.length + ($('#entree').hidden ? 0 : 1) + ($('#scan').hidden ? 0 : 1);
-function pushLayer() { if (!armed) { history.pushState({ reflex: 1 }, ''); armed = true; } }
-function popLayerUI() { if (armed && nbLayers() === 0) { armed = false; skipPop++; history.back(); } }
-window.addEventListener('popstate', () => {
-  if (skipPop) { skipPop--; return; }
-  armed = false;
-  if (!$('#scan').hidden) $('#scan-close').click();
-  else if (sheets.length) sheets.at(-1).close(true);
-  else if (!$('#entree').hidden) {
-    if (pk.q) { pk.q = ''; $('#pk-q').value = ''; renderPicker(); }
-    else if (pk.path.length) { pk.path = pk.path.slice(0, -1); renderPicker(); $('#pk-body').scrollTop = 0; }
-    else closeEntree(true);
+// Remplace le contenu seulement s'il a changé (évite les clignotements lors des synchronisations)
+function setHTML(el, html) {
+  if (el._html === html) return false;
+  el.innerHTML = html; el._html = html;
+  return true;
+}
+// Bouton retour Android : chaque couche ouverte par l'utilisateur (entrée de stock, niveau de catégorie,
+// recherche, feuille, scanner) pousse sa propre entrée d'historique, au moment du geste.
+// « Retour » dépile une entrée et ferme la couche correspondante. Une couche fermée autrement laisse une
+// entrée « morte », sautée automatiquement au retour suivant (jamais de pushState hors geste : Chrome les ignore).
+const hist = [];
+function pushLayer(close) {
+  const h = { close, alive: true };
+  hist.push(h);
+  history.pushState({ reflex: hist.length }, '');
+  return h;
+}
+const killLayer = (h) => { if (h) h.alive = false; };
+window.addEventListener('popstate', (e) => {
+  const d = e.state?.reflex || 0;
+  if (d > hist.length) return;
+  let fait = false;
+  while (hist.length > d) {
+    const h = hist.pop();
+    if (h.alive) { h.alive = false; h.close(); fait = true; }
   }
-  setTimeout(() => { if (nbLayers() > 0) pushLayer(); }, 0);
+  // une entrée morte a été dépilée sans effet visible : on continue jusqu'à une couche vivante
+  if (!fait && hist.length > 0) history.back();
 });
 
 // Feuille : glisser la languette vers le bas, la toucher, toucher à côté ou faire « retour » la ferme complètement
@@ -353,13 +366,13 @@ function openSheet(build) {
     close(fromPop) {
       if (!bg.isConnected) return;
       bg.remove(); sheets.splice(sheets.indexOf(s), 1);
-      if (!fromPop) popLayerUI();
+      if (!fromPop) killLayer(s.h);
       s.onClose?.();
     },
   };
   bg.addEventListener('click', (e) => { if (e.target === bg) s.close(); });
   sheets.push(s);
-  pushLayer();
+  s.h = pushLayer(() => s.close(true));
   build(s);
   return s;
 }
@@ -405,15 +418,16 @@ function openStock(id) {
         : [[50, '−50 ' + u], [100, '−100 ' + u], [250, '−250 ' + u], [base / 2, `−½ (${fmtQte(base / 2, u)})`], [base, `−1 entier (${fmtQte(base, u)})`]];
       const vus = new Set();
       const chipsU = chips.reverse().filter(([q]) => q > 0 && q <= a.total + 1e-6 && !vus.has(q) && vus.add(q)).reverse();
-      s.el.innerHTML = `
+      if (!setHTML(s.el, `
         <div class="sheet-head"><span class="e">${emo(d)}</span><div><h2>${esc(d.nom)}</h2><small>${chemin(d.cat2)}</small></div><button class="icon" data-edit title="Modifier la denrée">✎</button></div>
-        <div class="card"><div class="big-total">${fmtQte(a.total, u)}</div>
-          <small style="color:var(--mute)">${a.total ? (u === 'u' ? `${lots.length} lot${lots.length > 1 ? 's' : ''}` : `${a.nbContenants} contenant${a.nbContenants > 1 ? 's' : ''}${a.jauge < 1 ? ` · entamé à ${Math.round(a.jauge * 100)} %` : ''}`) : 'Épuisé'}</small></div>
-        ${a.total ? `<div class="card"><h4>Retirer du stock</h4>
-          <div class="wrap">${chipsU.map(([q, t]) => `<button class="chip" data-out="${q}">${t}</button>`).join('')}</div>
-          <div class="row" style="margin-top:10px"><div class="unit-in grow"><input id="out-q" inputmode="decimal" placeholder="Quantité"><span style="align-self:center;color:var(--mute)">${u}</span></div><button class="btn primary" data-out-custom>Retirer</button></div>
-          <button class="link" data-out="${a.total}" style="margin-top:10px">Tout est fini</button></div>
+        <div class="card"><div class="big-total">${a.total || !a.entames ? fmtQte(a.total, u) : 'Entamé'}${a.total && a.entames ? ` <small style="font-size:15px;font-weight:600">+ ${a.entames} entamé${a.entames > 1 ? 's' : ''}</small>` : ''}</div>
+          <small style="color:var(--mute)">${a.total ? (u === 'u' ? `${lots.filter((l) => !l.entame).length} lot${lots.length > 1 ? 's' : ''}` : `${a.nbContenants - a.entames} contenant${a.nbContenants - a.entames > 1 ? 's' : ''}${a.jauge < 1 ? ` · entamé à ${Math.round(a.jauge * 100)} %` : ''}`) : a.entames ? 'Quantité inconnue : à sortir du stock une fois terminé' : 'Épuisé'}</small></div>
+        ${a.total || a.entames ? `<div class="card"><h4>Retirer du stock</h4>
+          ${a.total ? `<div class="wrap">${chipsU.map(([q, t]) => `<button class="chip" data-out="${q}">${t}</button>`).join('')}</div>
+          <div class="row" style="margin-top:10px"><div class="unit-in grow"><input id="out-q" inputmode="decimal" placeholder="Quantité"><span style="align-self:center;color:var(--mute)">${u}</span></div><button class="btn primary" data-out-custom>Retirer</button></div>` : ''}
+          <button class="link" data-fini style="margin-top:10px">Tout est fini</button></div>
         <div class="card"><h4>Lots</h4>${lots.map((l) => {
+          if (l.entame) return `<div class="lot"><span class="mini-jar unk"><i style="height:50%"></i></span><span class="t">Entamé · quantité inconnue<small>${lieu(l.lieu).emoji} ${lieu(l.lieu).court}${l.dlc ? ' · DLC ' + fmtDate(l.dlc) : ''} · entré le ${fmtDate(l.dateEntree)}</small></span><button class="chip small" data-finlot="${l.id}">Terminé</button></div>`;
           const pct = Math.round((u === 'u' ? l.qte / l.qteInit : ((l.qte % l.contenance) || l.contenance) / l.contenance) * 100);
           const j = joursAvant(l.dlc);
           const dlc = l.dlc ? ` · DLC ${fmtDate(l.dlc)}${j !== null && j <= 3 ? ` <b style="color:var(--bad)">(${j < 0 ? 'périmé' : 'J-' + j})</b>` : ''}` : '';
@@ -422,13 +436,24 @@ function openStock(id) {
         }).join('')}</div>` : ''}
         <div class="card"><div class="row"><span class="grow" style="font-size:14px">Stock minimum : <b>${d.seuil ? `${num(d.seuil, 1)} ${u === 'u' ? 'unité' + (d.seuil > 1 ? 's' : '') : 'contenant' + (d.seuil > 1 ? 's' : '')}` : 'aucun'}</b>
           ${manquantsIds.has(id) ? ' <span class="tag">Sous le seuil</span>' : ''}</span><button class="link" data-seuil>Modifier</button></div></div>
-        <div class="actions"><button class="btn" data-fix>Corriger</button>${a.total ? '<button class="btn danger" data-perte>Perte…</button>' : ''}<button class="btn" data-close>Fermer</button></div>`;
+        <div class="actions"><button class="btn" data-fix>Corriger</button>${a.total ? '<button class="btn danger" data-perte>Perte…</button>' : a.entames ? '<button class="btn danger" data-perte>Perte…</button>' : ''}<button class="btn" data-close>Fermer</button></div>`)) return;
       s.el.querySelector('[data-close]').onclick = () => s.close();
       s.el.querySelector('[data-seuil]').onclick = () => editDenree(id);
       const bp = s.el.querySelector('[data-perte]'); if (bp) bp.onclick = () => perteSheet(id);
       s.el.querySelector('[data-edit]').onclick = () => editDenree(id);
       s.el.querySelector('[data-fix]').onclick = () => corrigerSheet(id);
       s.el.querySelectorAll('[data-out]').forEach((b) => { b.onclick = () => doSortie(id, parseFloat(b.dataset.out)); });
+      s.el.querySelector('[data-fini]')?.addEventListener('click', () => {
+        const snap = store.lotsDe(id).filter((l) => l.qte > 1e-6);
+        const q = store.terminer(id);
+        vibrate(20);
+        toast(`${d.nom} : sorti du stock`, 'Annuler', () => store.restaurer(snap, id, q));
+      });
+      s.el.querySelectorAll('[data-finlot]').forEach((b) => { b.onclick = () => {
+        const l = store.lots.get(b.dataset.finlot);
+        store.terminerLot(b.dataset.finlot); vibrate(20);
+        if (l) toast(`${d.nom} entamé : terminé`, 'Annuler', () => store.restaurer([{ id: b.dataset.finlot, ...l }], id, l.qte));
+      }; });
       const cust = s.el.querySelector('[data-out-custom]');
       if (cust) cust.onclick = () => { const q = parseNum($('#out-q').value); if (q > 0) doSortie(id, q); };
       s.el.querySelectorAll('[data-lot]').forEach((b) => { b.onclick = () => editLot(b.dataset.lot); });
@@ -453,26 +478,26 @@ function perteSheet(id, qteDefaut) {
   const u = store.uniteDe(d);
   const lots = store.lotsDe(id).filter((l) => l.qte > 0);
   const a = agreger(d, lots);
-  const f = { q: qteDefaut ?? a.total, motif: 'perime' };
+  const f = { q: qteDefaut ?? a.total, motif: 'perime', tout: qteDefaut === undefined };
   openSheet((s) => {
     const draw = () => {
       const base = a.contenance || lots[0]?.contenance || 1;
-      const chips = [[a.total, 'Tout'], ...(u === 'u' ? [[1, '1'], [0.5, '½']] : [[base, `1 contenant (${fmtQte(base, u)})`], [base / 2, '½ contenant']])].filter(([q]) => q > 0 && q <= a.total + 1e-6);
+      const chips = [[a.total, 'Tout', true], ...(u === 'u' ? [[1, '1'], [0.5, '½']] : [[base, `1 contenant (${fmtQte(base, u)})`], [base / 2, '½ contenant']])].filter(([q]) => q > 0 && q <= a.total + 1e-6);
       s.el.innerHTML = `<div class="sheet-head"><span class="e">${emo(d)}</span><div><h2>Déclarer une perte</h2><small>${esc(d.nom)} · ${fmtQte(a.total, u)} en stock</small></div></div>
         <div class="card"><div class="field"><span>Motif</span><div class="seg">${MOTIFS.map(([k, t]) => `<button type="button" data-motif="${k}" class="${k === f.motif ? 'on' : ''}">${t}</button>`).join('')}</div></div>
-        <div class="field"><span>Quantité perdue (${u === 'u' ? 'unités' : u})</span><div class="wrap" style="margin-bottom:8px">${chips.map(([q, t]) => `<button type="button" class="chip small ${Math.abs(q - f.q) < 1e-6 ? 'on' : ''}" data-q="${q}">${t}</button>`).join('')}</div>
+        <div class="field"><span>Quantité perdue (${u === 'u' ? 'unités' : u})</span><div class="wrap" style="margin-bottom:8px">${chips.map(([q, t, tout]) => `<button type="button" class="chip small ${(tout ? f.tout : !f.tout && Math.abs(q - f.q) < 1e-6) ? 'on' : ''}" data-q="${q}" ${tout ? 'data-tout' : ''}>${t}${tout && a.entames ? ' (entamés compris)' : ''}</button>`).join('')}</div>
         <input id="pe-q" inputmode="decimal" value="${num(f.q, 3).replace(/\s/g, '')}"></div>
         <p class="hint">Les pertes sont comptées à part : elles ne faussent pas les statistiques de consommation.</p></div>
         <div class="actions"><button class="btn" data-n>Retour</button><button class="btn danger" data-y>Retirer du stock</button></div>`;
-      const keep = () => { f.q = parseNum($('#pe-q').value) || 0; };
+      const keep = () => { const v = parseNum($('#pe-q').value) || 0; if (Math.abs(v - f.q) > 1e-6) f.tout = false; f.q = v; };
       s.el.querySelectorAll('[data-motif]').forEach((b) => { b.onclick = () => { keep(); f.motif = b.dataset.motif; draw(); }; });
-      s.el.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { f.q = +b.dataset.q; draw(); }; });
+      s.el.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { f.q = +b.dataset.q; f.tout = b.hasAttribute('data-tout'); draw(); }; });
       s.el.querySelector('[data-n]').onclick = () => s.close();
       s.el.querySelector('[data-y]').onclick = () => {
         keep();
-        if (!(f.q > 0)) return toast('Quantité invalide');
+        if (!(f.q > 0) && !f.tout) return toast('Quantité invalide');
         const snap = store.lotsDe(id).filter((l) => l.qte > 1e-6);
-        const pris = store.sortie(id, f.q, 'perte', f.motif);
+        const pris = f.tout ? store.terminer(id, 'perte', f.motif) : store.sortie(id, f.q, 'perte', f.motif);
         s.close();
         toast(`Perte : −${fmtQte(pris, u)} · ${d.nom}`, 'Annuler', () => store.restaurer(snap, id, pris));
       };
@@ -627,9 +652,11 @@ function editDenree(id) {
 // =====================================================================
 // Entrée de stock
 // =====================================================================
+let entreeH = null, rechercheH = null;
+const cheminH = [];
 function openEntree() {
   $('#entree').hidden = false;
-  pushLayer();
+  entreeH = pushLayer(() => closeEntree(true));
   pk.path = []; pk.q = ''; $('#pk-q').value = '';
   renderPicker();
   loadRef().then(() => { if (pk.q) renderPicker(); }).catch(() => {});
@@ -638,17 +665,34 @@ function openEntree() {
 async function closeEntree(fromPop, force) {
   if (!force && draft.lignes.length) {
     const n = draft.lignes.length;
-    if (!(await askConfirm(`Quitter l'entrée de stock ? Les ${n} article${n > 1 ? 's' : ''} du panier ne seront pas enregistrés.`, 'Quitter sans enregistrer', true))) return;
+    if (!(await askConfirm(`Quitter l'entrée de stock ? Les ${n} article${n > 1 ? 's' : ''} du panier ne seront pas enregistrés.`, 'Quitter sans enregistrer', true))) {
+      // retour annulé : on recrée l'entrée d'historique (le clic sur « Retour » est un geste)
+      if (fromPop) entreeH = pushLayer(() => closeEntree(true));
+      return;
+    }
   }
   draft = { lignes: [] };
   $('#entree').hidden = true;
   pk.pendingEan = null; pk.pendingNom = null;
-  if (!fromPop || force) popLayerUI();
-  else setTimeout(popLayerUI, 0);
+  killLayer(entreeH); killLayer(rechercheH); cheminH.splice(0).forEach(killLayer);
+  entreeH = rechercheH = null;
+}
+
+// Navigation dans les catégories : chaque niveau descendu est une entrée d'historique
+function descendre(path) {
+  pk.path = path;
+  cheminH.push(pushLayer(() => { cheminH.pop(); pk.path = pk.path.slice(0, -1); renderPicker(); $('#pk-body').scrollTop = 0; }));
+  renderPicker(); $('#pk-body').scrollTop = 0;
+}
+function remonter(niveau) {
+  while (cheminH.length > niveau) killLayer(cheminH.pop());
+  pk.path = pk.path.slice(0, niveau);
+  renderPicker();
 }
 
 // Retour à l'écran de base de l'entrée : catégories, recherche vide, clavier fermé
 function resetPicker() {
+  cheminH.splice(0).forEach(killLayer); killLayer(rechercheH); rechercheH = null;
   pk.path = []; pk.q = '';
   const q = $('#pk-q'); q.value = ''; q.blur();
   document.activeElement?.blur?.();
@@ -680,7 +724,7 @@ function renderPicker() {
       return `<button class="tile" data-den="${id}"><div class="jar"><span class="emo">${emo(d)}</span></div><div class="nm">${esc(d.nom)}</div><div class="qt">${lots.length ? fmtQte(agreger(d, lots).total, store.uniteDe(d)) : '—'}</div></button>`;
     }).join('')}<button class="tile add" data-newin="${c2}"><div class="jar"><svg class="plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><div class="nm">Nouvelle denrée</div></button></div>`;
   }
-  $('#pk-body').innerHTML = html;
+  setHTML($('#pk-body'), html);
 
   // panier
   const n = draft.lignes.length;
@@ -717,13 +761,18 @@ function pickerSearch(q) {
 
 function bindEntree() {
   $('#en-close').onclick = () => closeEntree();
-  $('#pk-q').oninput = (e) => { pk.q = e.target.value.trim(); renderPicker(); };
-  $('#pk-crumbs').onclick = (e) => { const b = e.target.closest('[data-crumb]'); if (b) { pk.path = pk.path.slice(0, +b.dataset.crumb); renderPicker(); } };
+  $('#pk-q').oninput = (e) => {
+    pk.q = e.target.value.trim();
+    if (pk.q && !rechercheH) rechercheH = pushLayer(() => { rechercheH = null; pk.q = ''; $('#pk-q').value = ''; $('#pk-q').blur(); renderPicker(); });
+    if (!pk.q && rechercheH) { killLayer(rechercheH); rechercheH = null; }
+    renderPicker();
+  };
+  $('#pk-crumbs').onclick = (e) => { const b = e.target.closest('[data-crumb]'); if (b) remonter(+b.dataset.crumb); };
   $('#pk-banner').onclick = (e) => { if (e.target.closest('[data-unpend]')) { pk.pendingEan = null; pk.pendingNom = null; renderPicker(); } };
   $('#pk-body').onclick = (e) => {
     const t = e.target.closest('button'); if (!t) return;
-    if (t.dataset.c1) { pk.path = [t.dataset.c1]; renderPicker(); $('#pk-body').scrollTop = 0; }
-    else if (t.dataset.c2) { pk.path = [pk.path[0], t.dataset.c2]; renderPicker(); $('#pk-body').scrollTop = 0; }
+    if (t.dataset.c1) descendre([t.dataset.c1]);
+    else if (t.dataset.c2) descendre([pk.path[0], t.dataset.c2]);
     else if (t.dataset.den) ligneSheet({ denreeId: t.dataset.den, ...pendingOpts() });
     else if (t.dataset.newin) nouvelleDansCat(t.dataset.newin);
     else if (t.dataset.free !== undefined) ligneSheet({ nouvelle: makeNouvelle({ nom: cap(t.dataset.free), cat2: pk.path[1] || '' }), ...pendingOpts() });
@@ -843,6 +892,7 @@ function ligneSheet(opts) {
                <p class="hint">Sans pesée, Reflex estime ${pu} g par unité.</p>`
             : `<div class="field"><span>Contenance d'un contenant</span><div class="unit-in"><input id="f-ct" inputmode="decimal" value="${f.contenance ?? ''}"><span style="align-self:center;color:var(--mute);min-width:24px">${u}</span></div>
                <div class="wrap" style="margin-top:6px">${chipsC.map((c) => `<button type="button" class="chip small ${c === f.contenance ? 'on' : ''}" data-ct="${c}">${fmtQte(c, u)}</button>`).join('')}</div></div>`}
+          <button type="button" class="toggle-row" data-entame><span class="t">Déjà entamé<small>Quantité inconnue : il sortira du stock quand il sera terminé</small></span><span class="switch ${f.entame ? 'on' : ''}"></span></button>
         </div>
         <div class="card">
           <div class="field"><span>Lieu de stockage</span>${segLieu(f.lieu)}</div>
@@ -870,6 +920,7 @@ function ligneSheet(opts) {
       q('[data-ct]', (b) => { f.contenance = +b.dataset.ct; });
       q('[data-lieu]', (b) => { f.lieu = b.dataset.lieu; });
       q('[data-showdlc]', () => { showDlc = true; });
+      q('[data-entame]', () => { f.entame = !f.entame; });
       q('[data-m]', (b) => { f.nouvelleDenree.mode = b.dataset.m; if (b.dataset.m === 'poids' && !f.contenance) f.contenance = 500; });
       q('[data-u]', (b) => { f.nouvelleDenree.unite = b.dataset.u; });
       q('[data-sugg]', (b) => { f.denreeId = b.dataset.sugg; f.nouvelleDenree = null; opts.suggestions = []; const dd = den(f); f.lieu = dd.lieu || defaultsFor(dd.cat2).lieu; if (dd.mode === 'unite') f.nb = opts.nb || 1; });
@@ -911,7 +962,7 @@ function ligneSheet(opts) {
   });
 }
 
-const cleLigne = (l) => [l.denreeId || 'new:' + norm(l.nouvelleDenree?.nom) + '|' + l.nouvelleDenree?.cat2, l.contenance || '', l.lieu, l.dlc || '', l.libelle || ''].join('|');
+const cleLigne = (l) => [l.denreeId || 'new:' + norm(l.nouvelleDenree?.nom) + '|' + l.nouvelleDenree?.cat2, l.contenance || '', l.lieu, l.dlc || '', l.libelle || '', l.entame ? 'E' : ''].join('|');
 
 function ajouterLigne(l) {
   const ex = draft.lignes.find((x) => cleLigne(x) === cleLigne(l));
@@ -931,7 +982,7 @@ function resumeLigne(l) {
   const q = d.mode === 'unite'
     ? `${num(l.nb, 1)} u${l.poidsTotal ? ' · ' + fmtQte(l.poidsTotal, 'g') : ''}`
     : `${l.nb} × ${fmtQte(l.contenance, d.unite || 'g')}`;
-  return `${q} · ${lieu(l.lieu).court}${l.prix ? ' · ' + fmtPrix(l.prix) : ''}`;
+  return `${q}${l.entame ? ' · entamé' : ''} · ${lieu(l.lieu).court}${l.prix ? ' · ' + fmtPrix(l.prix) : ''}`;
 }
 
 function panierSheet() {
@@ -939,9 +990,9 @@ function panierSheet() {
     const draw = () => {
       if (!draft.lignes.length) { s.close(); return; }
       const tot = draft.lignes.reduce((a, l) => a + (l.prix || 0), 0);
-      s.el.innerHTML = `<div class="sheet-head"><span class="e">🧺</span><div><h2>Panier (${draft.lignes.length})</h2><small>${tot ? 'Total saisi : ' + fmtPrix(tot) : 'Aucun prix saisi'}</small></div></div>
+      if (!setHTML(s.el, `<div class="sheet-head"><span class="e">🧺</span><div><h2>Panier (${draft.lignes.length})</h2><small>${tot ? 'Total saisi : ' + fmtPrix(tot) : 'Aucun prix saisi'}</small></div></div>
         <div class="list">${draft.lignes.map((l, i) => { const d = den(l); return `<div class="item"><span class="e">${emojiFor(d.nom, d.cat2)}</span><button class="t" data-edit="${i}" style="text-align:left"><b>${esc(d.nom)}${l.nouvelleDenree && !l.denreeId ? ' <small>(nouvelle)</small>' : ''}</b><small>${resumeLigne(l)}${l.dlc ? ' · DLC ' + fmtDate(l.dlc) : ''}</small></button><button class="x" data-rm="${i}">✕</button></div>`; }).join('')}</div>
-        <div class="actions"><button class="btn danger" data-clear>Tout vider</button><button class="btn primary" data-ok>Continuer</button></div>`;
+        <div class="actions"><button class="btn danger" data-clear>Tout vider</button><button class="btn primary" data-ok>Continuer</button></div>`)) return;
       s.el.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => ligneSheet({ editIndex: +b.dataset.edit }); });
       s.el.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => { draft.lignes.splice(+b.dataset.rm, 1); saveDraft(); renderPicker(); draw(); }; });
       s.el.querySelector('[data-ok]').onclick = () => s.close();
@@ -969,9 +1020,9 @@ function valider() {
 // ---------- Scan ----------
 async function scanAvecHistorique() {
   if (!$('#scan').hidden) return null;
-  pushLayer();
+  const h = pushLayer(() => $('#scan-close').click());
   const code = await scanner();
-  popLayerUI();
+  killLayer(h);
   return code;
 }
 
@@ -1007,12 +1058,7 @@ async function scanFlow() {
   toast('Recherche du produit…', null, null, 8000);
   const [off] = await Promise.all([lookupOFF(code), loadRef().catch(() => null)]);
   $('#toast').hidden = true;
-  if (!off || off.erreur) {
-    pk.pendingEan = code; pk.pendingNom = null; pk.q = ''; $('#pk-q').value = '';
-    renderPicker();
-    toast(off?.erreur ? 'Pas de réseau : choisis la denrée à la main' : 'Produit inconnu d\'Open Food Facts : choisis la denrée');
-    return;
-  }
+  if (!off || off.erreur) return ficheEanSheet(code, { horsLigne: !!off?.erreur });
   const cq = refByCode(off.ciqual);
   const c2 = off.cat2 || cq?.[2] || '';
   // denrées existantes candidates : même code Ciqual, même nom, ou même sous-catégorie
@@ -1023,6 +1069,67 @@ async function scanFlow() {
   const sugg = all.filter(([, d]) => (off.ciqual && d.ciqual === off.ciqual) || (c2 && d.cat2 === c2)).map(([id]) => id).slice(0, 8);
   const nom = off.nom || cq?.[1] || '';
   ligneSheet({ ...base, nouvelle: makeNouvelle({ nom, cat2: c2, ciqual: off.ciqual || cq?.[0], contenance: off.contenance, unite: off.unite, nb: off.nb, fromScan: true }), suggestions: sugg });
+}
+
+// Fiche article d'un code-barres inconnu : créée tout de suite, le code sera reconnu au prochain scan
+const attendre = (cond, max = 3000) => new Promise((ok) => { const t0 = Date.now(); const f = () => (cond() || Date.now() - t0 > max ? ok() : setTimeout(f, 50)); f(); });
+
+function finaliserNouvelle(n) {
+  const d = { ...n, emoji: emojiFor(n.nom, n.cat2), lieu: n.lieu || defaultsFor(n.cat2).lieu, creeLe: new Date().toISOString() };
+  if (d.mode === 'unite') { delete d.unite; if (!(d.poidsUnitaire > 0)) d.poidsUnitaire = poidsUnitaireFor(d.nom, d.cat2); } else delete d.poidsUnitaire;
+  delete d.puAuto;
+  if (!d.ciqual) delete d.ciqual;
+  return d;
+}
+
+function ficheEanSheet(code, { horsLigne } = {}) {
+  const f = { nomProduit: '', cible: null, contenance: null, nb: 1 };
+  openSheet((s) => {
+    const draw = () => {
+      const c = nomCible(f.cible);
+      let mode = 'poids', u = 'g';
+      if (f.cible?.type === 'denree') { const d = store.denrees.get(f.cible.id); mode = d.mode; u = store.uniteDe(d); }
+      else if (f.cible) { const c2 = cibleCat2(f.cible); const n = f.cible.type === 'ref' ? makeNouvelle({ nom: refAt(f.cible.id)[1], cat2: c2 }) : f.cible.nouvelle; mode = n.mode; u = mode === 'unite' ? 'u' : (n.unite || 'g'); }
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">🏷️</span><div><h2>Code inconnu</h2><small>${code} · ${horsLigne ? 'pas de réseau pour le chercher' : 'absent des bases Open Food Facts'}</small></div></div>
+        <div class="card"><h4>Créer la fiche de ce code</h4>
+          <label class="field"><span>Nom du produit (optionnel, marque comprise)</span><input id="fe-nom" value="${esc(f.nomProduit)}" placeholder="ex. Pâtes Rummo n°3"></label>
+          <div class="field"><span>Denrée</span><button type="button" class="item" data-choisir style="border:1px solid ${c ? 'var(--line)' : 'var(--bad)'}"><span class="e">${c ? c.emoji : '❓'}</span><span class="t"><b>${c ? esc(c.nom) : 'Choisir la denrée…'}</b><small>${f.cible ? chemin(cibleCat2(f.cible)) : 'Catalogue, référentiel ou nouvelle denrée'}</small></span><span>›</span></button></div>
+          ${f.cible ? (mode === 'unite'
+            ? `<label class="field"><span>Unités par paquet</span><input id="fe-nb" inputmode="numeric" value="${f.nb}"></label>`
+            : `<label class="field"><span>Contenance d'un paquet (${u})</span><input id="fe-ct" inputmode="decimal" value="${f.contenance ?? ''}" placeholder="ex. 500"></label>`) : ''}
+          <p class="hint">Au prochain scan de ce code, la fiche sera remplie directement.</p></div>
+        <div class="actions"><button class="btn" data-plus-tard>Plus tard</button><button class="btn primary" data-y ${f.cible ? '' : 'disabled'}>Créer la fiche</button></div>`;
+      const keep = () => {
+        f.nomProduit = $('#fe-nom').value.trim();
+        const ct = $('#fe-ct'); if (ct) f.contenance = parseNum(ct.value);
+        const nb = $('#fe-nb'); if (nb) f.nb = parseNum(nb.value) || 1;
+      };
+      s.el.querySelector('[data-choisir]').onclick = () => { keep(); choisirDenree(`Code ${code}`, (cible) => { f.cible = cible; draw(); }, f.nomProduit.split(/\s+/)[0] || ''); };
+      s.el.querySelector('[data-plus-tard]').onclick = () => {
+        s.close();
+        pk.pendingEan = code; pk.pendingNom = null; resetPicker(); renderPicker();
+      };
+      s.el.querySelector('[data-y]').onclick = () => {
+        keep();
+        if (!f.cible) return;
+        let denreeId;
+        if (f.cible.type === 'denree') denreeId = f.cible.id;
+        else {
+          const n = f.cible.type === 'ref' ? (() => { const e = refAt(f.cible.id); return makeNouvelle({ nom: e[1], cat2: e[2], ciqual: e[0] }); })() : f.cible.nouvelle;
+          const ex = [...store.denrees.entries()].find(([, d]) => norm(d.nom) === norm(n.nom));
+          denreeId = ex ? ex[0] : store.saveDenree(null, finaliserNouvelle(n));
+        }
+        const d = store.denrees.get(denreeId);
+        const unite = d ? d.mode === 'unite' : mode === 'unite';
+        if (!unite && !(f.contenance > 0)) return toast('Indique la contenance du paquet');
+        store.setEan(code, { denreeId, contenance: unite ? undefined : f.contenance, nb: unite ? f.nb : undefined, nomProduit: f.nomProduit || undefined });
+        s.close();
+        toast('Fiche créée : ce code sera reconnu au prochain scan');
+        attendre(() => store.denrees.has(denreeId)).then(() => ligneSheet({ denreeId, ean: code, eanNom: f.nomProduit, contenance: unite ? null : f.contenance, nb: unite ? f.nb : 1, fromScan: true }));
+      };
+    };
+    draw();
+  });
 }
 
 // =====================================================================

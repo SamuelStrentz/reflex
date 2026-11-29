@@ -266,3 +266,8 @@ h1, h2, h3 { margin: 0; }
 .tk-main code { font-size: 11.5px; color: var(--mute); font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tk-card .p { font-weight: 700; font-size: 14.5px; flex: none; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .tk-card .p small { color: var(--nuit); font-size: 16px; }
+.jar .fill.unk, .lot .mini-jar.unk i { background: repeating-linear-gradient(135deg, rgba(20, 32, 74, .18) 0 6px, rgba(20, 32, 74, .05) 6px 12px); border-top: 2px dashed var(--nuit); }
+.lot .mini-jar.unk i { border-top-width: 1px; }
+.toggle-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 10px 0 2px; font-weight: 600; font-size: 14.5px; }
+.toggle-row .t { flex: 1; }
+.toggle-row small { display: block; font-weight: 400; color: var(--mute); font-size: 12.5px; }

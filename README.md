@@ -2,6 +2,13 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 3.1
+
+- Plus de « rechargement » visible des feuilles : le contenu n'est redessiné que s'il change, et le clavier ne redimensionne plus la page.
+- Case **Déjà entamé** à l'ajout d'un article : quantité inconnue, jauge hachurée, sortie du stock par « Terminé » (ou « Tout est fini »). Un entamé compte pour un demi-contenant dans les seuils.
+- **Code-barres inconnu** : création immédiate de sa fiche (nom du produit, denrée, contenance), reconnue dès le scan suivant.
+- **Bouton retour** fiable : une entrée d'historique par geste (entrée, niveau de catégorie, recherche, feuille, scanner) ; il ne fait plus quitter l'appli par erreur.
+
 ## Lot 3 : ergonomie
 
 - Les feuilles se ferment complètement : glisser la languette vers le bas, la toucher, toucher à côté ou faire « retour ».

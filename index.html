@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Reflex</title>
+  <meta name="theme-color" content="#14204a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Reflex">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+  <div id="login" class="login" hidden>
+    <img src="./icons/icon.svg" alt="" width="96" height="96">
+    <h1>Reflex</h1>
+    <p>Le stock de la maison, synchronisé entre vos téléphones.</p>
+    <button id="login-btn" class="btn primary big">Se connecter avec Google</button>
+    <p id="login-err" class="err"></p>
+  </div>
+
+  <main id="view"></main>
+
+  <nav id="tabs" class="tabs">
+    <button data-tab="stock" class="on"><span>📦</span>Stock</button>
+    <button data-tab="historique"><span>🧾</span>Historique</button>
+    <button id="fab" class="fab" aria-label="Entrée de stock">＋</button>
+    <button data-tab="courses"><span>📝</span>Courses</button>
+    <button data-tab="reglages"><span>⚙️</span>Réglages</button>
+  </nav>
+
+  <!-- Entrée de stock -->
+  <section id="entree" class="entree" hidden>
+    <header class="entree-head">
+      <button id="en-close" class="icon" aria-label="Fermer">✕</button>
+      <h2>Entrée de stock</h2>
+      <span></span>
+    </header>
+    <div class="search"><input id="pk-q" type="search" placeholder="Chercher une denrée…" autocomplete="off"></div>
+    <div id="pk-banner" class="banner" hidden></div>
+    <nav id="pk-crumbs" class="crumbs"></nav>
+    <div id="pk-body" class="pk-body"></div>
+    <button id="panier-bar" class="panier-bar" hidden></button>
+    <footer class="entree-foot">
+      <button id="en-scan" class="btn primary scan-btn"><span>▥</span> Scanner</button>
+      <button id="en-valider" class="btn valider" disabled>Valider</button>
+    </footer>
+  </section>
+
+  <!-- Scanner -->
+  <section id="scan" class="scan" hidden>
+    <video id="scan-video" playsinline muted></video>
+    <div class="scan-frame"></div>
+    <p id="scan-msg" class="scan-msg"></p>
+    <form id="scan-form" class="scan-form" hidden>
+      <input id="scan-input" inputmode="numeric" placeholder="Code EAN" autocomplete="off">
+      <button class="btn primary">OK</button>
+    </form>
+    <div class="scan-actions">
+      <button id="scan-torch" class="icon" hidden aria-label="Lampe">🔦</button>
+      <button id="scan-manual" class="btn ghost-light">Saisir le code</button>
+      <button id="scan-close" class="icon" aria-label="Fermer">✕</button>
+    </div>
+  </section>
+
+  <div id="sheets"></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

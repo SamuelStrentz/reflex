@@ -21,9 +21,11 @@ export const CATEGORIES = [
     { id: 'legumes-autres', nom: 'Autres légumes', emoji: '🫛' },
   ] },
   { id: 'viandes', nom: 'Viandes et poissons', emoji: '🥩', lieu: 'frigo', mode: 'unite', perissable: true, sous: [
-    { id: 'boeuf', nom: 'Bœuf et veau', emoji: '🥩' },
+    { id: 'boeuf', nom: 'Bœuf', emoji: '🥩' },
+    { id: 'veau', nom: 'Veau', emoji: '🐄' },
     { id: 'porc', nom: 'Porc', emoji: '🐖' },
-    { id: 'volaille', nom: 'Volaille', emoji: '🍗' },
+    { id: 'poulet', nom: 'Poulet', emoji: '🍗' },
+    { id: 'volaille', nom: 'Autres volailles', emoji: '🦆' },
     { id: 'agneau', nom: 'Agneau et autres viandes', emoji: '🍖' },
     { id: 'charcuterie', nom: 'Charcuterie', emoji: '🥓', mode: 'poids' },
     { id: 'poisson', nom: 'Poissons', emoji: '🐟' },

@@ -2,6 +2,15 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 3 : ergonomie
+
+- Les feuilles se ferment complètement : glisser la languette vers le bas, la toucher, toucher à côté ou faire « retour ».
+- Après l'ajout d'un article, l'entrée de stock revient à l'écran des catégories, recherche vidée et clavier fermé.
+- Dans l'entrée de stock, « retour » remonte d'un niveau de catégorie (ou vide la recherche) ; il ne quitte l'entrée que depuis le premier écran.
+- Plus de brouillon : quitter l'entrée abandonne le panier (confirmation s'il contient des articles).
+- Ticket : chaque ligne est une carte (denrée, catégorie, quantité, libellé lu) ; un appui ouvre la correction du nom, de la catégorie, de la quantité, de la contenance et du prix. Les lignes à identifier sont en rouge.
+- Catégories : « Bœuf » et « Veau » séparés, « Poulet » et « Autres volailles » séparés (denrées existantes rangées automatiquement).
+
 ## Lot 2 : nouveautés
 
 - **Ticket de caisse** (bouton 🧾 de l'entrée de stock) : photo du ticket, lecture sur le téléphone (Tesseract, hors ligne), puis interprétation :
@@ -28,8 +37,7 @@ Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos
   - **Sans code-barres** : navigation catégorie → sous-catégorie → denrée, ou recherche. Les denrées brutes viennent de la table Ciqual 2025 (Anses), déjà rangée dans nos catégories.
   - Au contenant (le paquet de 500 g) pour le sec, à l'unité (6 carottes, 2 steaks) pour le frais, avec le poids réel en option (sinon estimé).
   - Lieu de stockage, DLC (affichée d'office pour la viande, les laitiers et les pâtes fraîches, optionnelle ailleurs) et prix optionnels.
-  - Panier conservé en brouillon si l'appli est fermée en cours de saisie.
-- **Historique** : chaque entrée avec ses lignes, quantités, prix et total mensuel. Une entrée peut être annulée.
+  - **Historique** : chaque entrée avec ses lignes, quantités, prix et total mensuel. Une entrée peut être annulée.
 - **Courses** : liste partagée libre.
 - **Réglages** : catalogue des denrées (modifier, retirer un code-barres, supprimer), scan en rafale, ajout express, export et import JSON.
 - **Hors ligne** : l'appli s'ouvre sans réseau (service worker) et Firestore met les modifications en file d'attente jusqu'au retour du réseau.

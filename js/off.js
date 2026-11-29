@@ -24,7 +24,7 @@ const TAGS = {
   'en:hams': 'charcuterie', 'en:sausages': 'charcuterie', 'en:bacon': 'charcuterie', 'en:prepared-meats': 'charcuterie',
   'en:breaded-products': 'elabores', 'en:cordons-bleus': 'elabores', 'en:nuggets': 'elabores',
   'en:fishes': 'poisson', 'en:smoked-fishes': 'poisson', 'en:seafood': 'mer', 'en:shrimps': 'mer', 'en:mussels': 'mer',
-  'en:poultries': 'volaille', 'en:chickens': 'volaille', 'en:beef': 'boeuf', 'en:ground-beef': 'boeuf', 'en:pork': 'porc', 'en:lamb': 'agneau',
+  'en:poultries': 'volaille', 'en:chickens': 'poulet', 'en:chicken-breasts': 'poulet', 'en:turkeys': 'volaille', 'en:ducks': 'volaille', 'en:veal': 'veau', 'en:beef': 'boeuf', 'en:ground-beef': 'boeuf', 'en:pork': 'porc', 'en:lamb': 'agneau',
   'en:dried-fruits': 'secs', 'en:nuts': 'secs', 'en:frozen-vegetables': 'legumes-autres', 'en:mushrooms': 'champignons',
   'en:potatoes': 'racines',
   // non alimentaire (Open Beauty Facts / Open Products Facts)

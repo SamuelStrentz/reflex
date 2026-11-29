@@ -8,14 +8,16 @@ import { scanner } from './scanner.js';
 import { firebaseConfig } from './firebase-config.js';
 import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
 
-const VERSION = '2.0.0';
+const VERSION = '3.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
 const prefs = loadJSON('reflex.prefs', { relance: true, express: false });
 const savePrefs = () => localStorage.setItem('reflex.prefs', JSON.stringify(prefs));
-let draft = loadJSON('reflex.draft', { lignes: [] });
-const saveDraft = () => localStorage.setItem('reflex.draft', JSON.stringify(draft));
+// Panier de l'entrée en cours : en mémoire uniquement (pas de brouillon)
+let draft = { lignes: [] };
+const saveDraft = () => {};
+localStorage.removeItem('reflex.draft');
 
 const ui = { tab: 'stock', sub: null, lieu: '', q: '', catQ: '', open: new Set() };
 const pk = { path: [], q: '', pendingEan: null, pendingNom: null };
@@ -244,7 +246,7 @@ const VIEWS = {
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 2<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract</small></span></div></div>`;
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 3<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract</small></span></div></div>`;
     },
   },
 
@@ -310,11 +312,15 @@ window.addEventListener('popstate', () => {
   armed = false;
   if (!$('#scan').hidden) $('#scan-close').click();
   else if (sheets.length) sheets.at(-1).close(true);
-  else if (!$('#entree').hidden) closeEntree(true);
+  else if (!$('#entree').hidden) {
+    if (pk.q) { pk.q = ''; $('#pk-q').value = ''; renderPicker(); }
+    else if (pk.path.length) { pk.path = pk.path.slice(0, -1); renderPicker(); $('#pk-body').scrollTop = 0; }
+    else closeEntree(true);
+  }
   setTimeout(() => { if (nbLayers() > 0) pushLayer(); }, 0);
 });
 
-// Feuille rétractable : glisser la languette vers le bas (ou la toucher) la réduit, la toucher à nouveau la rouvre
+// Feuille : glisser la languette vers le bas, la toucher, toucher à côté ou faire « retour » la ferme complètement
 function openSheet(build) {
   const bg = document.createElement('div');
   bg.className = 'sheet-bg';
@@ -322,30 +328,26 @@ function openSheet(build) {
   wrap.className = 'sheet';
   const grip = document.createElement('button');
   grip.className = 'grip';
-  grip.setAttribute('aria-label', 'Réduire ou agrandir');
+  grip.setAttribute('aria-label', 'Fermer');
   const el = document.createElement('div');
   el.className = 'sheet-body';
   wrap.append(grip, el);
   bg.appendChild(wrap);
   $('#sheets').appendChild(bg);
-  const setMini = (v) => { bg.classList.toggle('mini', v); wrap.style.transform = ''; if (v) wrap.scrollTop = 0; };
-  grip.onclick = () => setMini(!bg.classList.contains('mini'));
+  grip.onclick = () => s.close();
   let y0 = null, dy = 0;
   const start = (y) => { y0 = y; dy = 0; wrap.style.transition = 'none'; };
-  const move = (y) => { if (y0 === null) return; dy = y - y0; if (!bg.classList.contains('mini') && dy > 0) wrap.style.transform = `translateY(${dy}px)`; };
+  const move = (y) => { if (y0 === null) return; dy = y - y0; if (dy > 0) wrap.style.transform = `translateY(${dy}px)`; };
   const end = () => {
     if (y0 === null) return;
     wrap.style.transition = '';
-    const mini = bg.classList.contains('mini');
-    if (!mini && dy > 70) setMini(true);
-    else if (mini && dy < -30) setMini(false);
+    if (dy > 70) { wrap.style.transform = 'translateY(100%)'; setTimeout(() => s.close(), 150); }
     else wrap.style.transform = '';
     y0 = null;
   };
   grip.addEventListener('touchstart', (e) => start(e.touches[0].clientY), { passive: true });
   grip.addEventListener('touchmove', (e) => move(e.touches[0].clientY), { passive: true });
   grip.addEventListener('touchend', end);
-  wrap.addEventListener('click', (e) => { if (bg.classList.contains('mini') && e.target !== grip) { setMini(false); e.stopPropagation(); } }, true);
   const s = {
     el, refresh: null, onClose: null,
     close(fromPop) {
@@ -633,11 +635,24 @@ function openEntree() {
   loadRef().then(() => { if (pk.q) renderPicker(); }).catch(() => {});
 }
 
-function closeEntree(fromPop) {
+async function closeEntree(fromPop, force) {
+  if (!force && draft.lignes.length) {
+    const n = draft.lignes.length;
+    if (!(await askConfirm(`Quitter l'entrée de stock ? Les ${n} article${n > 1 ? 's' : ''} du panier ne seront pas enregistrés.`, 'Quitter sans enregistrer', true))) return;
+  }
+  draft = { lignes: [] };
   $('#entree').hidden = true;
-  pk.pendingEan = null;
-  if (!fromPop) popLayerUI();
-  if (draft.lignes.length) toast(`Brouillon conservé : ${draft.lignes.length} article${draft.lignes.length > 1 ? 's' : ''}`);
+  pk.pendingEan = null; pk.pendingNom = null;
+  if (!fromPop || force) popLayerUI();
+  else setTimeout(popLayerUI, 0);
+}
+
+// Retour à l'écran de base de l'entrée : catégories, recherche vide, clavier fermé
+function resetPicker() {
+  pk.path = []; pk.q = '';
+  const q = $('#pk-q'); q.value = ''; q.blur();
+  document.activeElement?.blur?.();
+  $('#pk-body').scrollTop = 0;
 }
 
 function renderPicker() {
@@ -886,6 +901,7 @@ function ligneSheet(opts) {
         pk.pendingEan = null; pk.pendingNom = null;
         s.close();
         vibrate(25);
+        if (!edit) resetPicker();
         doRender();
         if (!edit && opts.fromScan && prefs.relance) setTimeout(scanFlow, 300);
       };
@@ -945,8 +961,8 @@ function valider() {
   // les denrées achetées sont cochées dans la liste de courses
   const ids = new Set(draft.lignes.map((l) => l.denreeId).filter(Boolean));
   const coches = store.cocherCourses(ids);
-  draft = { lignes: [] }; saveDraft();
-  closeEntree();
+  draft = { lignes: [] };
+  closeEntree(false, true);
   toast(`Entrée enregistrée : ${n} article${n > 1 ? 's' : ''}${coches ? ` · ${coches} coché${coches > 1 ? 's' : ''} dans la liste` : ''}`);
 }
 
@@ -1061,37 +1077,126 @@ function revueTicket(res) {
   const mag = { enseigne: res.enseigne, ville: res.ville, cp: res.cp, adresse: res.adresse, dateTicket: res.date };
   openSheet((s) => {
     const draw = () => {
-      const sel = arts.filter((a) => a.on);
+      const sel = arts.filter((a) => a.on && a.cible);
       const somme = sel.reduce((t, a) => t + a.prix, 0);
-      const reconnus = arts.filter((a) => a.cible).length;
-      s.el.innerHTML = `<div class="sheet-head"><span class="e">🧾</span><div><h2>Ticket lu</h2><small>${arts.length} ligne${arts.length > 1 ? 's' : ''} · ${reconnus} reconnue${reconnus > 1 ? 's' : ''}${res.total ? ' · total ' + fmtPrix(res.total) : ''}</small></div></div>
+      const aIdentifier = arts.filter((a) => !a.cible).length;
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">🧾</span><div><h2>Ticket lu</h2><small>${arts.length} ligne${arts.length > 1 ? 's' : ''}${aIdentifier ? ` · <b style="color:var(--bad)">${aIdentifier} à identifier</b>` : ' · toutes identifiées'}${res.total ? ' · total ' + fmtPrix(res.total) : ''}</small></div></div>
         <div class="card"><h4>Magasin</h4>
           <div class="row"><label class="field grow"><span>Enseigne</span><input id="tk-ens" value="${esc(mag.enseigne)}"></label><label class="field grow"><span>Ville</span><input id="tk-ville" value="${esc(mag.ville)}"></label></div>
           ${mag.adresse || mag.dateTicket ? `<p class="hint">${esc(mag.adresse || '')}${mag.cp ? ' · ' + mag.cp : ''}${mag.dateTicket ? ' · ticket du ' + fmtDate(mag.dateTicket, { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</p>` : ''}
         </div>
-        <div class="card"><h4>Articles</h4>${arts.map((a, i) => {
+        <p class="hint" style="margin:0 4px 8px">Touche une ligne pour corriger le nom, la catégorie, la quantité ou le prix.</p>
+        ${arts.map((a, i) => {
           const c = nomCible(a.cible);
-          const q = [a.qte > 1 ? `${a.qte} ×` : '', a.poids ? fmtQte(a.poids, 'g') : '', a.contenance ? (a.nbParLot ? a.nbParLot + ' × ' : '') + fmtQte(a.contenance, a.unite) : ''].filter(Boolean).join(' · ');
-          return `<div class="tk-line"><button class="ck2 ${a.on ? 'on' : ''}" data-tog="${i}">${a.on ? '✓' : ''}</button>
-            <div class="t"><code>${esc(a.libelle)}</code><button data-pick="${i}" class="${c ? '' : 'none'}">${c ? `${c.emoji} ${esc(c.nom)}${c.nouvelle ? ' <span class="tag">nouvelle</span>' : ''}` : 'Choisir la denrée…'}</button>${q ? `<small style="color:var(--mute);display:block">${q}</small>` : ''}</div>
-            <span class="p">${fmtPrix(a.prix)}</span></div>`;
-        }).join('')}</div>
-        ${res.total && Math.abs(res.total - res.somme) > 0.05 ? `<p class="hint" style="margin:0 4px 10px">⚠️ Somme lue ${fmtPrix(res.somme)} ≠ total ${fmtPrix(res.total)} : une ligne a pu être mal lue.</p>` : ''}
+          const prev = a.cible ? ligneDepuisTicket(a) : null;
+          const c2 = a.cible ? cibleCat2(a.cible) : '';
+          return `<div class="tk-card ${!a.cible ? 'todo' : a.on ? '' : 'off'}">
+            <button class="ck2 ${a.on && a.cible ? 'on' : ''}" data-tog="${i}" aria-label="Inclure">${a.on && a.cible ? '✓' : ''}</button>
+            <button class="tk-main" data-edit="${i}">
+              <span class="tk-top"><span class="tk-e">${c ? c.emoji : '❓'}</span><b>${c ? esc(c.nom) : 'À identifier'}</b>${c?.nouvelle ? '<span class="tag">nouvelle</span>' : ''}</span>
+              ${c2 ? `<span class="tk-cat">${chemin(c2)}</span>` : ''}
+              ${prev ? `<span class="tk-q">${resumeLigne(prev).split(' · ').slice(0, -1 - (prev.prix ? 1 : 0)).join(' · ') || resumeLigne(prev)}</span>` : ''}
+              <code>${esc(a.libelle)}</code>
+            </button>
+            <span class="p">${fmtPrix(a.prix)}<small>✎</small></span></div>`;
+        }).join('')}
+        ${res.total && Math.abs(res.total - res.somme) > 0.05 ? `<p class="hint" style="margin:6px 4px 10px">⚠️ Somme lue ${fmtPrix(res.somme)} ≠ total ${fmtPrix(res.total)} : une ligne a pu être mal lue.</p>` : ''}
         <div class="actions"><button class="btn" data-n>Annuler</button><button class="btn primary" data-y ${sel.length ? '' : 'disabled'}>Ajouter ${sel.length} au panier${somme ? ' · ' + fmtPrix(somme) : ''}</button></div>`;
       const keep = () => { mag.enseigne = $('#tk-ens').value.trim(); mag.ville = $('#tk-ville').value.trim(); };
-      s.el.querySelectorAll('[data-tog]').forEach((b) => { b.onclick = () => { keep(); const a = arts[+b.dataset.tog]; if (!a.cible && !a.on) return choisir(+b.dataset.tog); a.on = !a.on; draw(); }; });
-      s.el.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => { keep(); choisir(+b.dataset.pick); }; });
+      s.el.querySelectorAll('[data-tog]').forEach((b) => { b.onclick = () => { keep(); const a = arts[+b.dataset.tog]; if (!a.cible) return editer(+b.dataset.tog); a.on = !a.on; draw(); }; });
+      s.el.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => { keep(); editer(+b.dataset.edit); }; });
       s.el.querySelector('[data-n]').onclick = () => s.close();
       s.el.querySelector('[data-y]').onclick = () => {
         keep();
         let n = 0;
         for (const a of arts.filter((x) => x.on && x.cible)) { ajouterLigne(ligneDepuisTicket(a)); n++; }
         draft.magasin = clean0(mag);
-        saveDraft(); s.close(); renderPicker();
+        s.close(); resetPicker(); renderPicker();
         toast(`${n} article${n > 1 ? 's' : ''} du ticket ajouté${n > 1 ? 's' : ''} : vérifie le panier puis valide`);
       };
     };
-    const choisir = (i) => choisirDenree(arts[i].libelle, (cible) => { arts[i].cible = cible; arts[i].on = true; draw(); });
+    const editer = (i) => ticketLigneSheet(arts[i], () => draw());
+    draw();
+  });
+}
+
+function cibleCat2(c) {
+  if (c.type === 'denree') return store.denrees.get(c.id)?.cat2 || '';
+  if (c.type === 'ref') return refAt(c.id)?.[2] || '';
+  return c.nouvelle?.cat2 || '';
+}
+
+// Correction d'une ligne de ticket : denrée, nom, catégorie, quantité, contenance, prix
+function ticketLigneSheet(a, apres) {
+  openSheet((s) => {
+    const f = {};
+    const init = () => {
+      const c = nomCible(a.cible);
+      const prev = a.cible ? ligneDepuisTicket(a) : null;
+      Object.assign(f, {
+        nom: c?.nom || cap(norm(a.libelle).replace(/[^a-z ]/g, ' ').split(/\s+/).filter((t) => t.length > 2).slice(0, 2).join(' ')),
+        cat2: a.cible ? cibleCat2(a.cible) : '',
+        nb: prev?.nb ?? a.qte ?? 1,
+        contenance: prev?.contenance ?? a.contenance ?? null,
+        prix: a.prix,
+      });
+    };
+    init();
+    const draw = () => {
+      const existante = [...store.denrees.entries()].find(([, d]) => norm(d.nom) === norm(f.nom));
+      const dx = existante ? existante[1] : null;
+      const mode = dx ? dx.mode : defaultsFor(f.cat2).mode;
+      const u = mode === 'unite' ? 'u' : (dx?.unite || a.unite || defaultsFor(f.cat2).unite);
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">${emojiFor(f.nom, f.cat2)}</span><div><h2>Corriger la ligne</h2><small style="font-family:ui-monospace,monospace">${esc(a.libelle)}</small></div></div>
+        <div class="card"><h4>Denrée</h4>
+          <label class="field"><span>Nom</span><input id="tl-nom" value="${esc(f.nom)}" placeholder="ex. Spaghetti"></label>
+          <p class="hint" id="tl-hint" style="margin:-4px 0 10px">${dx ? `✓ Denrée de ton catalogue${dx.cat2 !== f.cat2 && f.cat2 ? ' (sa catégorie sera mise à jour)' : ''}` : f.nom ? 'Nouvelle denrée, ajoutée au catalogue à la validation' : ''}</p>
+          <label class="field"><span>Catégorie</span>${catSelect(f.cat2)}</label>
+          <button class="link" data-chercher>🔎 Chercher dans le catalogue ou le référentiel</button>
+        </div>
+        <div class="card"><h4>Quantité et prix</h4>
+          <div class="row">
+            <label class="field grow"><span>${mode === 'unite' ? 'Unités' : 'Contenants'}</span><input id="tl-nb" inputmode="decimal" value="${num(f.nb, 1).replace(/\s/g, '')}"></label>
+            ${mode === 'unite' ? '' : `<label class="field grow"><span>Contenance (${u})</span><input id="tl-ct" inputmode="decimal" value="${f.contenance ?? ''}"></label>`}
+            <label class="field grow"><span>Prix (€)</span><input id="tl-prix" inputmode="decimal" value="${num(f.prix, 2).replace(/\s/g, '')}"></label>
+          </div>
+        </div>
+        <div class="actions"><button class="btn" data-ign>${a.on && a.cible ? 'Ignorer la ligne' : 'Annuler'}</button><button class="btn primary" data-y>Valider la ligne</button></div>`;
+      const keep = () => {
+        f.nom = $('#tl-nom').value.trim(); f.cat2 = $('#f-cat').value;
+        f.nb = parseNum($('#tl-nb').value); f.prix = parseNum($('#tl-prix').value);
+        const ct = $('#tl-ct'); if (ct) f.contenance = parseNum(ct.value);
+      };
+      // changement de nom : mise à jour légère (sans redessiner, pour ne pas voler le focus)
+      $('#tl-nom').onchange = () => {
+        keep();
+        const ex = [...store.denrees.values()].find((d) => norm(d.nom) === norm(f.nom));
+        if (ex) { f.cat2 = ex.cat2; $('#f-cat').value = ex.cat2; }
+        const modeAvant = mode, modeApres = ex ? ex.mode : defaultsFor(f.cat2).mode;
+        const h = $('#tl-hint'); if (h) h.textContent = ex ? '✓ Denrée de ton catalogue' : f.nom ? 'Nouvelle denrée, ajoutée au catalogue à la validation' : '';
+        if (modeAvant !== modeApres) { const act = document.activeElement?.id; draw(); if (act) $('#' + act)?.focus(); }
+      };
+      $('#f-cat').onchange = () => { keep(); draw(); };
+      s.el.querySelector('[data-chercher]').onclick = () => { keep(); choisirDenree(a.libelle, (cible) => { a.cible = cible; init(); draw(); }, f.nom); };
+      s.el.querySelector('[data-ign]').onclick = () => { if (a.on && a.cible) { a.on = false; apres(); } s.close(); };
+      s.el.querySelector('[data-y]').onclick = () => {
+        keep();
+        if (!f.nom) return toast('Donne un nom à la denrée');
+        if (!f.cat2) return toast('Choisis une catégorie');
+        if (!(f.nb > 0)) return toast('Quantité invalide');
+        const ex = [...store.denrees.entries()].find(([, d]) => norm(d.nom) === norm(f.nom));
+        if (ex) {
+          a.cible = { type: 'denree', id: ex[0] };
+          if (ex[1].cat2 !== f.cat2) store.saveDenree(ex[0], { ...ex[1], cat2: f.cat2, emoji: emojiFor(ex[1].nom, f.cat2) });
+        } else if (!(a.cible?.type === 'ref' && norm(refAt(a.cible.id)[1]) === norm(f.nom) && refAt(a.cible.id)[2] === f.cat2)) {
+          const ref = a.cible?.type === 'ref' ? refAt(a.cible.id) : null;
+          a.cible = { type: 'nouvelle', nouvelle: makeNouvelle({ nom: cap(f.nom), cat2: f.cat2, ciqual: ref && norm(ref[1]) === norm(f.nom) ? ref[0] : undefined }) };
+        }
+        a.nbEdit = f.nb; a.contEdit = f.contenance; a.prix = f.prix ?? a.prix;
+        a.on = true;
+        s.close(); apres();
+      };
+    };
     draw();
   });
 }
@@ -1121,14 +1226,16 @@ function ligneDepuisTicket(a) {
   } else {
     l.contenance = a.poids || a.contenance || (denreeId && derniereContenance(denreeId)) || (store.libelles.get(cleLibelle(a.libelle))?.contenance) || 500;
     if (a.nbParLot && a.contenance) { l.contenance = a.contenance; l.nb = (a.qte || 1) * a.nbParLot; }
+    if (a.contEdit > 0) l.contenance = a.contEdit;
   }
+  if (a.nbEdit > 0) l.nb = a.nbEdit;
   return l;
 }
 
 // Choix d'une denrée pour un libellé : catalogue, référentiel ou création
-function choisirDenree(libelle, cb) {
+function choisirDenree(libelle, cb, requete) {
   openSheet((s) => {
-    const premier = norm(libelle).replace(/[^a-z ]/g, ' ').split(/\s+/).find((t) => t.length >= 3) || '';
+    const premier = requete || norm(libelle).replace(/[^a-z ]/g, ' ').split(/\s+/).find((t) => t.length >= 3) || '';
     let cat = '';
     const draw = (q) => {
       const nq = norm(q);
@@ -1273,6 +1380,20 @@ async function startFirebase() {
   }
 }
 
+// Lot 3 : « Bœuf et veau » et « Volaille » sont scindées ; on range les denrées existantes une seule fois
+let categoriesMigrees = false;
+function migrerCategories() {
+  if (categoriesMigrees || !store.denrees.size) return;
+  categoriesMigrees = true;
+  for (const [id, d] of store.denrees) {
+    const n = norm(d.nom);
+    let c2 = null;
+    if (d.cat2 === 'boeuf' && /\bveau/.test(n)) c2 = 'veau';
+    if (d.cat2 === 'volaille' && /\b(poulet|chapon|poule)\b/.test(n)) c2 = 'poulet';
+    if (c2) store.saveDenree(id, { ...d, cat2: c2 });
+  }
+}
+
 function init() {
   $('#tabs').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1280,7 +1401,7 @@ function init() {
     ui.tab = b.dataset.tab; ui.sub = null; render();
   };
   bindEntree();
-  store.onChange(() => render());
+  store.onChange((col) => { if (col === 'denrees') migrerCategories(); render(); });
   window.addEventListener('online', render);
   window.addEventListener('offline', render);
   if (firebaseConfig && typeof firebaseConfig === 'object' && firebaseConfig.apiKey && firebaseConfig.projectId) startFirebase();

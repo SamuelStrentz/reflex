@@ -2,7 +2,8 @@
 import { uid, clean } from './util.js';
 import { defaultsFor } from './categories.js';
 
-const COLS = ['denrees', 'lots', 'entrees', 'eans', 'courses'];
+const COLS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles'];
+export const cleLibelle = (l) => l.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 120) || '_';
 
 // ---------- Backends ----------
 class LocalBackend {
@@ -60,7 +61,7 @@ class FirebaseBackend {
 // ---------- Store ----------
 export const store = {
   backend: null,
-  denrees: new Map(), lots: new Map(), entrees: new Map(), eans: new Map(), courses: new Map(),
+  denrees: new Map(), lots: new Map(), entrees: new Map(), eans: new Map(), courses: new Map(), libelles: new Map(),
   _cbs: new Set(),
   onChange(cb) { this._cbs.add(cb); },
   _emit(col) { for (const cb of this._cbs) cb(col); },
@@ -115,10 +116,17 @@ export const store = {
     this.backend.commit(ops);
   },
 
+  setEan(ean, data) { this.backend.commit([{ type: 'set', col: 'eans', id: ean, data: clean(data) }]); },
+  cocherCourses(denreeIds) {
+    const ops = [];
+    for (const [id, c] of this.courses) if (!c.fait && c.denreeId && denreeIds.has(c.denreeId)) ops.push({ type: 'set', col: 'courses', id, data: { ...c, fait: true } });
+    if (ops.length) this.backend.commit(ops);
+    return ops.length;
+  },
   delEan(ean) { this.backend.commit([{ type: 'del', col: 'eans', id: ean }]); },
 
   // lignes : [{ denreeId | nouvelleDenree:{...}, lieu, nb, contenance, poidsTotal, prix, dlc, ean, eanNom }]
-  validerEntree(lignes) {
+  validerEntree(lignes, magasin) {
     const now = new Date().toISOString();
     const entreeId = uid();
     const ops = [];
@@ -157,18 +165,21 @@ export const store = {
       if (lg.ean) {
         ops.push({ type: 'set', col: 'eans', id: lg.ean, data: clean({ denreeId, contenance: d.mode === 'unite' ? undefined : lg.contenance, nb: d.mode === 'unite' ? lg.nb : undefined, nomProduit: lg.eanNom || undefined }) });
       }
+      if (lg.libelle) {
+        ops.push({ type: 'set', col: 'libelles', id: cleLibelle(lg.libelle), data: clean({ libelle: lg.libelle, denreeId, contenance: d.mode === 'unite' ? undefined : lg.contenance, enseigne: magasin?.enseigne || undefined }) });
+      }
       if (lg.prix) total += lg.prix;
       snap.push(clean({ denreeId, nom: d.nom, emoji: d.emoji, cat2: d.cat2, mode: d.mode, unite, nb: lg.nb, contenance: lot.contenance, qte: lot.qteInit,
         poids: d.mode === 'unite' ? Math.round(lot.poidsUnitaire * lg.nb) : undefined, poidsPese: lot.poidsPese || undefined,
         lieu: lg.lieu, prix: lg.prix ?? undefined, dlc: lg.dlc || undefined, ean: lg.ean || undefined, lotId }));
     }
-    ops.push({ type: 'set', col: 'entrees', id: entreeId, data: clean({ date: now, lignes: snap, total: total || undefined }) });
+    ops.push({ type: 'set', col: 'entrees', id: entreeId, data: clean({ date: now, lignes: snap, total: total || undefined, magasin: magasin ? clean(magasin) : undefined }) });
     this.backend.commit(ops);
     return entreeId;
   },
 
   // Sortie de stock : on puise d'abord dans le contenant entamé, puis par DLC, puis par ancienneté
-  sortie(denreeId, qte, type = 'sortie') {
+  sortie(denreeId, qte, type = 'sortie', motif) {
     const lots = this.lotsDe(denreeId).filter((l) => l.qte > 1e-6).sort(ordreConso);
     let reste = qte;
     const ops = [];
@@ -183,7 +194,7 @@ export const store = {
     }
     if (!pris) return 0;
     const d = this.denrees.get(denreeId);
-    ops.push({ type: 'set', col: 'mouvements', id: uid(), data: { type, denreeId, qte: round(pris), unite: this.uniteDe(d), date: new Date().toISOString() } });
+    ops.push({ type: 'set', col: 'mouvements', id: uid(), data: clean({ type, motif, denreeId, qte: round(pris), unite: this.uniteDe(d), date: new Date().toISOString() }) });
     this.backend.commit(ops);
     return pris;
   },
@@ -236,11 +247,58 @@ export const store = {
   },
 
   // ----- Liste de courses (écran libre) -----
-  addCourse(texte) { this.backend.commit([{ type: 'set', col: 'courses', id: uid(), data: { texte, fait: false, date: new Date().toISOString() } }]); },
+  addCourse(texte, denreeId) { this.backend.commit([{ type: 'set', col: 'courses', id: uid(), data: clean({ texte, denreeId, fait: false, date: new Date().toISOString() }) }]); },
+  addCourses(items) { this.backend.commit(items.map(({ texte, denreeId }) => ({ type: 'set', col: 'courses', id: uid(), data: clean({ texte, denreeId, fait: false, date: new Date().toISOString() }) }))); },
+
+  // ----- Seuils et manquants -----
+  // Seuil exprimé en contenants (mode « au contenant ») ou en unités
+  refContenance(id) {
+    const d = this.denrees.get(id);
+    if (!d || d.mode === 'unite') return 1;
+    const lots = this.lotsDe(id).sort((a, b) => (b.dateEntree || '').localeCompare(a.dateEntree || ''));
+    if (lots[0]) return lots[0].contenance;
+    for (const e of this.entreesTriees()) { const l = e.lignes.find((x) => x.denreeId === id); if (l?.contenance) return l.contenance; }
+    return d.contenanceDefaut || 500;
+  },
+  manquants() {
+    const out = [];
+    for (const [id, d] of this.denrees) {
+      if (!(d.seuil > 0)) continue;
+      const total = this.lotsDe(id).reduce((s, l) => s + l.qte, 0);
+      const ref = this.refContenance(id);
+      const enStock = total / ref; // en contenants ou unités
+      if (enStock < d.seuil - 1e-6) out.push({ id, denree: d, enStock, manque: Math.ceil(d.seuil - enStock - 1e-6), ref });
+    }
+    return out.sort((a, b) => a.enStock / a.denree.seuil - b.enStock / b.denree.seuil);
+  },
+
+  // ----- DLC -----
+  alertesDlc(jours = 3) {
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    const out = [];
+    for (const [id, l] of this.lots) {
+      if (!l.dlc || l.qte <= 1e-6) continue;
+      const j = Math.round((new Date(l.dlc + 'T00:00:00') - t) / 86400000);
+      if (j <= jours) out.push({ id, ...l, jours: j });
+    }
+    return out.sort((a, b) => a.jours - b.jours);
+  },
   toggleCourse(id) { const c = this.courses.get(id); if (c) this.backend.commit([{ type: 'set', col: 'courses', id, data: { ...c, fait: !c.fait } }]); },
   clearCourses() { this.backend.commit([...this.courses.entries()].filter(([, c]) => c.fait).map(([id]) => ({ type: 'del', col: 'courses', id }))); },
 
   // ----- Sauvegarde -----
+  // Données restées en mode local sur ce téléphone (avant la connexion Firebase)
+  donneesLocales() {
+    const o = { app: 'reflex', version: 1 };
+    let n = 0;
+    for (const col of COLS) {
+      try { o[col] = JSON.parse(localStorage.getItem('reflex.' + col) || '{}'); } catch { o[col] = {}; }
+      n += Object.keys(o[col]).length;
+    }
+    return n ? { donnees: o, nbDenrees: Object.keys(o.denrees).length, nbEntrees: Object.keys(o.entrees).length } : null;
+  },
+  oublierLocal() { for (const col of [...COLS, 'mouvements']) localStorage.removeItem('reflex.' + col); },
+
   exporter() {
     const o = { app: 'reflex', version: 1, date: new Date().toISOString() };
     for (const col of COLS) o[col] = Object.fromEntries(this[col]);

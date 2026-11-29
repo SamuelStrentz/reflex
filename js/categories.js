@@ -32,10 +32,10 @@ export const CATEGORIES = [
   ] },
   { id: 'laitiers', nom: 'Œufs et laitiers', emoji: '🧀', lieu: 'frigo', mode: 'poids', perissable: true, sous: [
     { id: 'oeufs', nom: 'Œufs', emoji: '🥚', mode: 'unite' },
-    { id: 'lait', nom: 'Lait', emoji: '🥛' },
+    { id: 'lait', nom: 'Lait', emoji: '🥛', unite: 'ml' },
     { id: 'fromages', nom: 'Fromages', emoji: '🧀' },
     { id: 'yaourts', nom: 'Yaourts et desserts', emoji: '🥣', mode: 'unite' },
-    { id: 'creme', nom: 'Crème', emoji: '🍶' },
+    { id: 'creme', nom: 'Crème', emoji: '🍶', unite: 'ml' },
   ] },
   { id: 'feculents', nom: 'Féculents et céréales', emoji: '🍝', lieu: 'epicerie', mode: 'poids', sous: [
     { id: 'pates', nom: 'Pâtes', emoji: '🍝' },
@@ -59,17 +59,37 @@ export const CATEGORIES = [
     { id: 'sucre', nom: 'Sucre, miel, confitures', emoji: '🍯' },
     { id: 'chocolat', nom: 'Chocolat et confiseries', emoji: '🍫' },
     { id: 'biscuits', nom: 'Biscuits et gâteaux', emoji: '🍪' },
-    { id: 'boissons', nom: 'Boissons', emoji: '🧃' },
+    { id: 'boissons', nom: 'Boissons', emoji: '🧃', unite: 'ml' },
     { id: 'cafe', nom: 'Café, thé, cacao', emoji: '☕' },
     { id: 'aides', nom: 'Aides culinaires', emoji: '🥄' },
   ] },
   { id: 'matieres', nom: 'Matières grasses et condiments', emoji: '🫒', lieu: 'epicerie', mode: 'poids', sous: [
     { id: 'beurre', nom: 'Beurre', emoji: '🧈', lieu: 'frigo' },
-    { id: 'huiles', nom: 'Huiles', emoji: '🫒' },
-    { id: 'vinaigres', nom: 'Vinaigres', emoji: '🍶' },
+    { id: 'huiles', nom: 'Huiles', emoji: '🫒', unite: 'ml' },
+    { id: 'vinaigres', nom: 'Vinaigres', emoji: '🍶', unite: 'ml' },
     { id: 'sel', nom: 'Sel et poivre', emoji: '🧂' },
     { id: 'epices', nom: 'Épices et herbes', emoji: '🌶️' },
     { id: 'condiments', nom: 'Moutarde et condiments', emoji: '🫙' },
+  ] },
+  // ----- Non alimentaire -----
+  { id: 'maison', nom: 'Entretien', emoji: '🧴', lieu: 'reserve', mode: 'poids', nonAlim: true, sous: [
+    { id: 'lessive', nom: 'Lessive et adoucissant', emoji: '🧺', unite: 'ml' },
+    { id: 'vaisselle', nom: 'Vaisselle', emoji: '🍽️', unite: 'ml' },
+    { id: 'nettoyants', nom: 'Nettoyants ménagers', emoji: '🧽', unite: 'ml' },
+    { id: 'papier', nom: 'Papier et essuie-tout', emoji: '🧻', mode: 'unite' },
+    { id: 'emballages', nom: 'Sacs et emballages', emoji: '🗑️', mode: 'unite' },
+    { id: 'maison-autres', nom: 'Piles, ampoules et divers', emoji: '🔋', mode: 'unite' },
+  ] },
+  { id: 'hygiene', nom: 'Hygiène', emoji: '🧼', lieu: 'reserve', mode: 'poids', nonAlim: true, sous: [
+    { id: 'corps', nom: 'Douche et savon', emoji: '🧼', unite: 'ml' },
+    { id: 'cheveux', nom: 'Cheveux', emoji: '🧴', unite: 'ml' },
+    { id: 'dents', nom: 'Dents', emoji: '🪥' },
+    { id: 'soins', nom: 'Soins et rasage', emoji: '🪒' },
+  ] },
+  { id: 'animaux', nom: 'Animaux', emoji: '🐾', lieu: 'reserve', mode: 'poids', nonAlim: true, sous: [
+    { id: 'chien', nom: 'Chien', emoji: '🐕' },
+    { id: 'chat', nom: 'Chat', emoji: '🐈' },
+    { id: 'animaux-soins', nom: 'Soins et accessoires', emoji: '🦴', mode: 'unite' },
   ] },
 ];
 
@@ -77,6 +97,7 @@ export const LIEUX = [
   { id: 'frigo', nom: 'Frigo', court: 'Frigo', emoji: '🧊' },
   { id: 'congel', nom: 'Congélateur', court: 'Congél.', emoji: '❄️' },
   { id: 'epicerie', nom: 'Épicerie sèche', court: 'Épicerie', emoji: '🗄️' },
+  { id: 'reserve', nom: 'Réserve (non alimentaire)', court: 'Réserve', emoji: '🧺' },
 ];
 
 const SOUS = new Map();
@@ -88,11 +109,13 @@ export const lieu = (id) => LIEUX.find((l) => l.id === id) || LIEUX[2];
 
 export function defaultsFor(cat2Id) {
   const s = SOUS.get(cat2Id);
-  if (!s) return { lieu: 'epicerie', mode: 'poids', perissable: false };
+  if (!s) return { lieu: 'epicerie', mode: 'poids', perissable: false, nonAlim: false, unite: 'g' };
   return {
     lieu: s.lieu || s.parent.lieu,
     mode: s.mode || s.parent.mode,
     perissable: !!(s.perissable ?? s.parent.perissable),
+    nonAlim: !!s.parent.nonAlim,
+    unite: s.unite || s.parent.unite || 'g',
   };
 }
 
@@ -112,6 +135,10 @@ const EMOJIS = [
   ['lardon', '🥓'], ['bacon', '🥓'], ['saucisse', '🌭'], ['poisson', '🐟'], ['saumon', '🐟'], ['thon', '🐟'],
   ['crevette', '🦐'], ['moule', '🦪'], ['huitre', '🦪'], ['miel', '🍯'], ['chocolat', '🍫'], ['cafe', '☕'],
   ['the', '🍵'], ['sel', '🧂'], ['huile', '🫒'], ['olive', '🫒'], ['vin', '🍷'], ['biere', '🍺'], ['jus', '🧃'],
+  ['lessive', '🧺'], ['adoucissant', '🧺'], ['vaisselle', '🍽️'], ['eponge', '🧽'], ['javel', '🧴'], ['vinaigre menager', '🧴'],
+  ['papier toilette', '🧻'], ['essuie-tout', '🧻'], ['mouchoir', '🤧'], ['sacs poubelle', '🗑️'], ['aluminium', '🥡'],
+  ['savon', '🧼'], ['gel douche', '🧼'], ['shampooing', '🧴'], ['dentifrice', '🪥'], ['brosse a dents', '🪥'], ['rasoir', '🪒'],
+  ['piles', '🔋'], ['ampoule', '💡'], ['bougie', '🕯️'], ['croquettes', '🦴'], ['litiere', '🐈'],
   ['biscuit', '🍪'], ['cookie', '🍪'], ['gateau', '🍰'], ['farine', '🌾'], ['sucre', '🍬'], ['coulis', '🥫'],
 ];
 

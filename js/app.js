@@ -1,12 +1,13 @@
-import { store, agreger } from './store.js';
+import { store, agreger, cleLibelle } from './store.js';
 import { CATEGORIES, LIEUX, cat1, cat2, lieu, defaultsFor, emojiFor, poidsUnitaireFor, norm } from './categories.js';
 import { $, $$, esc, fmtQte, fmtPrix, fmtDate, joursAvant, parseNum, num, vibrate } from './util.js';
 import { lookupOFF } from './off.js';
-import { loadCiqual, searchCiqual, ciqualByCode } from './ciqual.js';
+import { loadRef, searchRef, refAt, refByCode, refData } from './referentiel.js';
+import { lireTicket, interpreterTicket, preparerCandidats, trouverDenree } from './ticket.js';
 import { scanner } from './scanner.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const VERSION = '1.0.0';
+const VERSION = '2.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
@@ -17,7 +18,7 @@ const saveDraft = () => localStorage.setItem('reflex.draft', JSON.stringify(draf
 
 const ui = { tab: 'stock', sub: null, lieu: '', q: '', catQ: '', open: new Set() };
 const pk = { path: [], q: '', pendingEan: null, pendingNom: null };
-let fbUser = null, signOutFn = null;
+let fbUser = null, signOutFn = null, firebaseErreur = '';
 
 // =====================================================================
 // Rendu
@@ -31,7 +32,13 @@ function doRender() {
 }
 
 let mounted = '';
+let manquantsIds = new Set();
 function renderView() {
+  const manq = store.manquants();
+  manquantsIds = new Set(manq.map((m) => m.id));
+  const nDlc = store.alertesDlc(3).length;
+  $('#dot-dlc').hidden = !nDlc; $('#dot-dlc').textContent = nDlc;
+  $('#dot-manq').hidden = !manq.length; $('#dot-manq').textContent = manq.length;
   const key = ui.sub || ui.tab;
   if (mounted !== key) {
     $('#view').innerHTML = VIEWS[key].shell();
@@ -63,6 +70,7 @@ const VIEWS = {
     shell: () => `
       <header class="top"><div><h1>Reflex</h1><div class="sub" id="st-sub"></div></div><span id="sync"></span></header>
       <div class="search"><input id="st-q" type="search" placeholder="Chercher dans le stock…" autocomplete="off"></div>
+      <button class="alerte" id="st-dlc" hidden></button>
       <div class="chips" id="st-lieux">${[['', 'Tout'], ...LIEUX.map((l) => [l.id, `${l.emoji} ${l.court}`])]
         .map(([id, t]) => `<button class="chip" data-lieu="${id}">${t}</button>`).join('')}</div>
       <div id="stock-list"></div>`,
@@ -71,10 +79,15 @@ const VIEWS = {
       q.oninput = () => { ui.q = q.value; VIEWS.stock.update(); };
       $('#st-lieux').onclick = (e) => { const b = e.target.closest('[data-lieu]'); if (b) { ui.lieu = b.dataset.lieu; VIEWS.stock.update(); } };
       $('#stock-list').onclick = (e) => { const t = e.target.closest('[data-den]'); if (t) openStock(t.dataset.den); };
+      $('#st-dlc').onclick = () => dlcSheet();
     },
     update() {
       $('#sync').innerHTML = syncPill();
       $$('#st-lieux .chip').forEach((c) => c.classList.toggle('on', c.dataset.lieu === ui.lieu));
+      const al = store.alertesDlc(3);
+      const nbP = al.filter((a) => a.jours < 0).length;
+      $('#st-dlc').hidden = !al.length;
+      $('#st-dlc').innerHTML = `<span>⚠️</span><span>${al.length} produit${al.length > 1 ? 's' : ''} à consommer vite${nbP ? ` dont ${nbP} périmé${nbP > 1 ? 's' : ''}` : ''}</span><span>›</span>`;
       const all = store.stock(ui.lieu);
       const q = norm(ui.q);
       const items = q ? all.filter((s) => norm(s.denree.nom).includes(q)) : all;
@@ -127,7 +140,7 @@ const VIEWS = {
         const open = ui.open.has(e.id);
         html += `<div class="hist ${open ? 'open' : ''}">
           <button data-hist="${e.id}"><div class="d"><b>${cap(fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</b>
-          <small>${fmtDate(e.date, { hour: '2-digit', minute: '2-digit' })} · ${e.lignes.length} article${e.lignes.length > 1 ? 's' : ''}</small></div>
+          <small>${fmtDate(e.date, { hour: '2-digit', minute: '2-digit' })} · ${e.lignes.length} article${e.lignes.length > 1 ? 's' : ''}${e.magasin?.enseigne ? ` · ${esc(e.magasin.enseigne)}${e.magasin.ville ? ' ' + esc(e.magasin.ville) : ''}` : ''}</small></div>
           <span class="tot">${e.total ? fmtPrix(e.total) : ''}</span><span class="chev">›</span></button>
           <div class="lines">${e.lignes.map((l) => `<div class="hl"><span class="e">${l.emoji || emojiFor(l.nom, l.cat2)}</span>
             <span class="t">${esc(store.denrees.get(l.denreeId)?.nom || l.nom)}<small>${qteLigne(l)} · ${lieu(l.lieu).court}${l.dlc ? ' · DLC ' + fmtDate(l.dlc) : ''}</small></span>
@@ -148,16 +161,34 @@ const VIEWS = {
       $('#co-list').onclick = (e) => {
         const c = e.target.closest('[data-co]'); if (c) { store.toggleCourse(c.dataset.co); vibrate(15); }
         if (e.target.closest('#co-clear')) store.clearCourses();
+        const m = e.target.closest('[data-manq]');
+        if (m) { const d = store.denrees.get(m.dataset.manq); store.addCourse(d.nom, m.dataset.manq); vibrate(15); }
+        const st = e.target.closest('[data-stock]'); if (st) openStock(st.dataset.stock);
+        if (e.target.closest('#co-all')) {
+          const deja = new Set([...store.courses.values()].filter((x) => !x.fait).map((x) => x.denreeId));
+          const items = store.manquants().filter((x) => !deja.has(x.id)).map((x) => ({ texte: x.denree.nom, denreeId: x.id }));
+          if (items.length) { store.addCourses(items); toast(`${items.length} article${items.length > 1 ? 's' : ''} ajouté${items.length > 1 ? 's' : ''}`); }
+        }
       };
     },
     update() {
       $('#sync').innerHTML = syncPill();
       const cs = [...store.courses.entries()].map(([id, c]) => ({ id, ...c })).sort((a, b) => (a.fait - b.fait) || a.date.localeCompare(b.date));
       const faits = cs.filter((c) => c.fait).length;
-      $('#co-list').innerHTML = (cs.length ? cs.map((c) => `<button class="ck ${c.fait ? 'done' : ''}" data-co="${c.id}"><span class="box">${c.fait ? '✓' : ''}</span>${esc(c.texte)}</button>`).join('')
+      const manq = store.manquants();
+      const dans = new Set(cs.filter((c) => !c.fait).map((c) => c.denreeId).filter(Boolean));
+      const restants = manq.filter((m) => !dans.has(m.id)).length;
+      const htmlManq = manq.length ? `<div class="month"><span>Manquants (${manq.length})</span>${restants ? '<button class="link" id="co-all" style="text-transform:none;letter-spacing:0">Tout ajouter</button>' : ''}</div>
+        <div style="padding:0 16px 6px" class="list">${manq.map((m) => {
+          const u = store.uniteDe(m.denree);
+          const reste = u === 'u' ? `${num(m.enStock, 1)} u` : `${num(m.enStock, 1)} contenant${m.enStock >= 2 ? 's' : ''}`;
+          return `<div class="item"><span class="e">${emo(m.denree)}</span><button class="t" data-stock="${m.id}" style="text-align:left"><b>${esc(m.denree.nom)}</b><small>Reste ${reste} · seuil ${num(m.denree.seuil, 1)}</small></button>
+            ${dans.has(m.id) ? '<span class="tag">Dans la liste</span>' : `<button class="chip small" data-manq="${m.id}">＋ Liste</button>`}</div>`;
+        }).join('')}</div><div class="month"><span>Liste</span></div>` : '';
+      $('#co-list').innerHTML = htmlManq + (cs.length ? cs.map((c) => `<button class="ck ${c.fait ? 'done' : ''}" data-co="${c.id}"><span class="box">${c.fait ? '✓' : ''}</span>${esc(c.texte)}</button>`).join('')
         : '<div class="empty">La liste est vide.</div>')
         + (faits ? `<div style="padding:4px 16px"><button class="btn block" id="co-clear">Effacer les ${faits} article${faits > 1 ? 's' : ''} cochés</button></div>` : '')
-        + '<div class="note">À venir (lot 2) : la liste des manquants calculée depuis vos seuils minimum, à ajouter ici d\'un appui.</div>';
+        + (manq.length ? '' : '<div class="note">Astuce : renseigne un stock minimum sur les denrées (fiche de la denrée → Modifier). Sous ce seuil, elles apparaissent ici en manquants.</div>');
     },
   },
 
@@ -192,8 +223,8 @@ const VIEWS = {
       $('#re-body').innerHTML = `
         <div class="set-title">Compte et synchronisation</div>
         <div class="set">${fb
-          ? `<div><span>☁️</span><span class="t">Synchronisé<small>${esc(fbUser?.email || '')}</small></span></div><button data-act="logout"><span>🚪</span><span class="t">Se déconnecter</span></button>`
-          : '<div><span>📱</span><span class="t">Mode local<small>Données sur ce téléphone uniquement. Renseigne js/firebase-config.js pour synchroniser vos deux téléphones.</small></span></div>'}</div>
+          ? `<div><span>☁️</span><span class="t">Synchronisé<small>${esc(fbUser?.email || '')} · projet ${esc(firebaseConfig?.projectId || '')}</small></span></div><button data-act="logout"><span>🚪</span><span class="t">Se déconnecter</span></button>`
+          : `<div><span>⚠️</span><span class="t">Mode local : pas de synchronisation<small>La version en ligne ne contient pas de configuration Firebase (js/firebase-config.js vaut null${firebaseErreur ? ' ou est invalide : ' + esc(firebaseErreur) : ''}). Les données restent sur ce téléphone.</small></span></div>`}</div>
         <div class="set-title">Catalogue</div>
         <div class="set"><button data-act="catalogue"><span>📚</span><span class="t">Denrées<small>${store.denrees.size} denrée${store.denrees.size > 1 ? 's' : ''} · ${store.eans.size} code${store.eans.size > 1 ? 's' : ''}-barres mémorisé${store.eans.size > 1 ? 's' : ''}</small></span><span>›</span></button></div>
         <div class="set-title">Saisie</div>
@@ -204,7 +235,7 @@ const VIEWS = {
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 1<small>Produits : Open Food Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses</small></span></div></div>`;
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 2<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract</small></span></div></div>`;
     },
   },
 
@@ -248,7 +279,7 @@ function tileStock(s) {
   const dlc = j !== null && j <= 3 ? `<span class="dlc">${j < 0 ? 'Périmé' : j === 0 ? 'DLC aujourd\'hui' : `DLC J-${j}`}</span>` : '';
   return `<button class="tile" data-den="${s.id}"><div class="jar"><div class="fill ${s.jauge < 0.25 ? 'low' : ''}" style="height:${pct}%"></div>
     <span class="emo">${emo(d)}</span>${badge ? `<span class="badge">${badge}</span>` : ''}</div>
-    <div class="nm">${esc(d.nom)}</div><div class="qt">${fmtQte(s.total, s.unite)}</div>${dlc}</button>`;
+    <div class="nm">${esc(d.nom)}</div><div class="qt">${fmtQte(s.total, s.unite)}</div>${dlc}${manquantsIds.has(s.id) ? '<span class="manq">Sous le seuil</span>' : ''}</button>`;
 }
 
 function qteLigne(l) {
@@ -260,23 +291,52 @@ function qteLigne(l) {
 // Feuilles, confirmations, toasts, bouton retour Android
 // =====================================================================
 const sheets = [];
-let skipPop = 0;
-const pushLayer = () => history.pushState({ reflex: Date.now() }, '');
-const popLayerUI = () => { skipPop++; history.back(); };
+// Bouton retour Android : une seule entrée d'historique « armée » tant qu'une couche (feuille, entrée, scanner) est ouverte
+let skipPop = 0, armed = false;
+const nbLayers = () => sheets.length + ($('#entree').hidden ? 0 : 1) + ($('#scan').hidden ? 0 : 1);
+function pushLayer() { if (!armed) { history.pushState({ reflex: 1 }, ''); armed = true; } }
+function popLayerUI() { if (armed && nbLayers() === 0) { armed = false; skipPop++; history.back(); } }
 window.addEventListener('popstate', () => {
   if (skipPop) { skipPop--; return; }
-  if (!$('#scan').hidden) { scanPopped = true; $('#scan-close').click(); return; }
-  if (sheets.length) { sheets.at(-1).close(true); return; }
-  if (!$('#entree').hidden) closeEntree(true);
+  armed = false;
+  if (!$('#scan').hidden) $('#scan-close').click();
+  else if (sheets.length) sheets.at(-1).close(true);
+  else if (!$('#entree').hidden) closeEntree(true);
+  setTimeout(() => { if (nbLayers() > 0) pushLayer(); }, 0);
 });
 
+// Feuille rétractable : glisser la languette vers le bas (ou la toucher) la réduit, la toucher à nouveau la rouvre
 function openSheet(build) {
   const bg = document.createElement('div');
   bg.className = 'sheet-bg';
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet';
+  const grip = document.createElement('button');
+  grip.className = 'grip';
+  grip.setAttribute('aria-label', 'Réduire ou agrandir');
   const el = document.createElement('div');
-  el.className = 'sheet';
-  bg.appendChild(el);
+  el.className = 'sheet-body';
+  wrap.append(grip, el);
+  bg.appendChild(wrap);
   $('#sheets').appendChild(bg);
+  const setMini = (v) => { bg.classList.toggle('mini', v); wrap.style.transform = ''; if (v) wrap.scrollTop = 0; };
+  grip.onclick = () => setMini(!bg.classList.contains('mini'));
+  let y0 = null, dy = 0;
+  const start = (y) => { y0 = y; dy = 0; wrap.style.transition = 'none'; };
+  const move = (y) => { if (y0 === null) return; dy = y - y0; if (!bg.classList.contains('mini') && dy > 0) wrap.style.transform = `translateY(${dy}px)`; };
+  const end = () => {
+    if (y0 === null) return;
+    wrap.style.transition = '';
+    const mini = bg.classList.contains('mini');
+    if (!mini && dy > 70) setMini(true);
+    else if (mini && dy < -30) setMini(false);
+    else wrap.style.transform = '';
+    y0 = null;
+  };
+  grip.addEventListener('touchstart', (e) => start(e.touches[0].clientY), { passive: true });
+  grip.addEventListener('touchmove', (e) => move(e.touches[0].clientY), { passive: true });
+  grip.addEventListener('touchend', end);
+  wrap.addEventListener('click', (e) => { if (bg.classList.contains('mini') && e.target !== grip) { setMini(false); e.stopPropagation(); } }, true);
   const s = {
     el, refresh: null, onClose: null,
     close(fromPop) {
@@ -349,8 +409,12 @@ function openStock(id) {
           const desc = u === 'u' ? `${fmtQte(l.qte, 'u')} sur ${num(l.qteInit, 1)}` : `${fmtQte(l.qte, u)} · ${Math.ceil(l.qte / l.contenance - 1e-6)} × ${fmtQte(l.contenance, u)}`;
           return `<button class="lot" data-lot="${l.id}"><span class="mini-jar"><i style="height:${pct}%"></i></span><span class="t">${desc}<small>${lieu(l.lieu).emoji} ${lieu(l.lieu).court}${dlc} · entré le ${fmtDate(l.dateEntree)}${l.prix ? ' · ' + fmtPrix(l.prix) : ''}</small></span><span>›</span></button>`;
         }).join('')}</div>` : ''}
-        <div class="actions"><button class="btn" data-fix>Corriger le stock</button><button class="btn" data-close>Fermer</button></div>`;
+        <div class="card"><div class="row"><span class="grow" style="font-size:14px">Stock minimum : <b>${d.seuil ? `${num(d.seuil, 1)} ${u === 'u' ? 'unité' + (d.seuil > 1 ? 's' : '') : 'contenant' + (d.seuil > 1 ? 's' : '')}` : 'aucun'}</b>
+          ${manquantsIds.has(id) ? ' <span class="tag">Sous le seuil</span>' : ''}</span><button class="link" data-seuil>Modifier</button></div></div>
+        <div class="actions"><button class="btn" data-fix>Corriger</button>${a.total ? '<button class="btn danger" data-perte>Perte…</button>' : ''}<button class="btn" data-close>Fermer</button></div>`;
       s.el.querySelector('[data-close]').onclick = () => s.close();
+      s.el.querySelector('[data-seuil]').onclick = () => editDenree(id);
+      const bp = s.el.querySelector('[data-perte]'); if (bp) bp.onclick = () => perteSheet(id);
       s.el.querySelector('[data-edit]').onclick = () => editDenree(id);
       s.el.querySelector('[data-fix]').onclick = () => corrigerSheet(id);
       s.el.querySelectorAll('[data-out]').forEach((b) => { b.onclick = () => doSortie(id, parseFloat(b.dataset.out)); });
@@ -370,6 +434,65 @@ function doSortie(id, q) {
   if (!pris) return;
   vibrate(20);
   toast(`−${fmtQte(pris, store.uniteDe(d))} · ${d.nom}`, 'Annuler', () => store.restaurer(snap, id, pris));
+}
+
+const MOTIFS = [['perime', 'Périmé'], ['abime', 'Abîmé'], ['jete', 'Jeté'], ['autre', 'Autre']];
+function perteSheet(id, qteDefaut) {
+  const d = store.denrees.get(id);
+  const u = store.uniteDe(d);
+  const lots = store.lotsDe(id).filter((l) => l.qte > 0);
+  const a = agreger(d, lots);
+  const f = { q: qteDefaut ?? a.total, motif: 'perime' };
+  openSheet((s) => {
+    const draw = () => {
+      const base = a.contenance || lots[0]?.contenance || 1;
+      const chips = [[a.total, 'Tout'], ...(u === 'u' ? [[1, '1'], [0.5, '½']] : [[base, `1 contenant (${fmtQte(base, u)})`], [base / 2, '½ contenant']])].filter(([q]) => q > 0 && q <= a.total + 1e-6);
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">${emo(d)}</span><div><h2>Déclarer une perte</h2><small>${esc(d.nom)} · ${fmtQte(a.total, u)} en stock</small></div></div>
+        <div class="card"><div class="field"><span>Motif</span><div class="seg">${MOTIFS.map(([k, t]) => `<button type="button" data-motif="${k}" class="${k === f.motif ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+        <div class="field"><span>Quantité perdue (${u === 'u' ? 'unités' : u})</span><div class="wrap" style="margin-bottom:8px">${chips.map(([q, t]) => `<button type="button" class="chip small ${Math.abs(q - f.q) < 1e-6 ? 'on' : ''}" data-q="${q}">${t}</button>`).join('')}</div>
+        <input id="pe-q" inputmode="decimal" value="${num(f.q, 3).replace(/\s/g, '')}"></div>
+        <p class="hint">Les pertes sont comptées à part : elles ne faussent pas les statistiques de consommation.</p></div>
+        <div class="actions"><button class="btn" data-n>Retour</button><button class="btn danger" data-y>Retirer du stock</button></div>`;
+      const keep = () => { f.q = parseNum($('#pe-q').value) || 0; };
+      s.el.querySelectorAll('[data-motif]').forEach((b) => { b.onclick = () => { keep(); f.motif = b.dataset.motif; draw(); }; });
+      s.el.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { f.q = +b.dataset.q; draw(); }; });
+      s.el.querySelector('[data-n]').onclick = () => s.close();
+      s.el.querySelector('[data-y]').onclick = () => {
+        keep();
+        if (!(f.q > 0)) return toast('Quantité invalide');
+        const snap = store.lotsDe(id).filter((l) => l.qte > 1e-6);
+        const pris = store.sortie(id, f.q, 'perte', f.motif);
+        s.close();
+        toast(`Perte : −${fmtQte(pris, u)} · ${d.nom}`, 'Annuler', () => store.restaurer(snap, id, pris));
+      };
+    };
+    draw();
+  });
+}
+
+// Produits à consommer vite (DLC dépassée ou sous 3 jours, puis la semaine)
+function dlcSheet() {
+  openSheet((s) => {
+    const draw = () => {
+      const al = store.alertesDlc(7);
+      if (!al.length) { s.el.innerHTML = '<div class="sheet-head"><span class="e">✅</span><div><h2>Rien ne presse</h2><small>Aucune DLC dans les 7 prochains jours</small></div></div>'; return; }
+      const grp = [['Périmés', (j) => j < 0], ['Aujourd\'hui et demain', (j) => j >= 0 && j <= 1], ['Sous 3 jours', (j) => j > 1 && j <= 3], ['Cette semaine', (j) => j > 3]];
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">⏳</span><div><h2>À consommer vite</h2><small>${al.length} lot${al.length > 1 ? 's' : ''} concerné${al.length > 1 ? 's' : ''}</small></div></div>`
+        + grp.map(([t, f]) => {
+          const ls = al.filter((l) => f(l.jours));
+          if (!ls.length) return '';
+          return `<div class="group-title">${t}</div><div class="list">${ls.map((l) => {
+            const d = store.denrees.get(l.denreeId); if (!d) return '';
+            return `<div class="item"><span class="e">${emo(d)}</span><button class="t" data-den="${l.denreeId}" style="text-align:left"><b>${esc(d.nom)}</b><small>${fmtQte(l.qte, l.unite)} · ${lieu(l.lieu).court} · DLC ${fmtDate(l.dlc)}</small></button>
+              ${l.jours < 0 ? `<button class="chip small" data-perte="${l.denreeId}" data-q="${l.qte}">Perte</button>` : `<span class="tag ${l.jours <= 1 ? 'bad' : ''}">${l.jours === 0 ? 'Aujourd\'hui' : 'J-' + l.jours}</span>`}</div>`;
+          }).join('')}</div>`;
+        }).join('');
+      s.el.querySelectorAll('[data-den]').forEach((b) => { b.onclick = () => openStock(b.dataset.den); });
+      s.el.querySelectorAll('[data-perte]').forEach((b) => { b.onclick = () => perteSheet(b.dataset.perte, +b.dataset.q); });
+    };
+    s.refresh = draw;
+    draw();
+  });
 }
 
 function corrigerSheet(id) {
@@ -436,7 +559,7 @@ function editDenree(id) {
   openSheet((s) => {
     const draw = () => {
       const eans = id ? [...store.eans.entries()].filter(([, m]) => m.denreeId === id) : [];
-      s.el.innerHTML = `<div class="sheet-head"><span class="e">${emojiFor(f.nom, f.cat2)}</span><div><h2>${ex ? 'Modifier la denrée' : 'Nouvelle denrée'}</h2><small>${f.ciqual ? 'Ciqual ' + f.ciqual : ''}</small></div></div>
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">${emojiFor(f.nom, f.cat2)}</span><div><h2>${ex ? 'Modifier la denrée' : 'Nouvelle denrée'}</h2><small>${f.cat2 ? chemin(f.cat2) : ''}</small></div></div>
         <div class="card">
           <label class="field"><span>Nom</span><input id="f-nom" value="${esc(f.nom)}" placeholder="ex. Spaghetti"></label>
           <label class="field"><span>Catégorie</span>${catSelect(f.cat2)}</label>
@@ -446,10 +569,22 @@ function editDenree(id) {
             ? `<label class="field"><span>Poids moyen d'une unité (g)</span><input id="f-pu" inputmode="decimal" value="${f.poidsUnitaire ?? poidsUnitaireFor(f.nom, f.cat2)}"></label>`
             : `<div class="field"><span>Unité</span><div class="seg" id="f-unite"><button type="button" data-u="g" class="${f.unite !== 'ml' ? 'on' : ''}" ${aDuStock ? 'disabled' : ''}>Grammes</button><button type="button" data-u="ml" class="${f.unite === 'ml' ? 'on' : ''}" ${aDuStock ? 'disabled' : ''}>Millilitres</button></div></div>`}
           <div class="field"><span>Lieu par défaut</span>${segLieu(f.lieu || defaultsFor(f.cat2).lieu)}</div>
+          <label class="field"><span>Stock minimum (${f.mode === 'unite' ? 'unités' : 'contenants'}, optionnel)</span><input id="f-seuil" inputmode="decimal" value="${f.seuil ?? ''}" placeholder="ex. 2"></label>
+          <p class="hint">Sous ce seuil, la denrée apparaît dans les manquants de l'onglet Courses.</p>
         </div>
-        ${eans.length ? `<div class="card"><h4>Codes-barres associés</h4>${eans.map(([e, m]) => `<div class="lot"><span class="t">${e}<small>${esc(m.nomProduit || '')}${m.contenance ? ' · ' + fmtQte(m.contenance, f.unite || 'g') : ''}${m.nb ? ' · ' + m.nb + ' u' : ''}</small></span><button class="icon" data-delean="${e}">✕</button></div>`).join('')}</div>` : ''}
+        ${id ? `<div class="card"><h4>Codes-barres associés</h4>${eans.map(([e, m]) => `<div class="lot"><span class="t">${e}<small>${esc(m.nomProduit || '')}${m.contenance ? ' · ' + fmtQte(m.contenance, f.unite || 'g') : ''}${m.nb ? ' · ' + m.nb + ' u' : ''}</small></span><button class="icon" data-delean="${e}">✕</button></div>`).join('')}
+          <button class="link" data-addean>📷 Associer un code-barres</button></div>` : ''}
         <div class="actions">${ex ? '<button class="btn danger" data-del>Supprimer</button>' : '<button class="btn" data-n>Annuler</button>'}<button class="btn primary" data-y>Enregistrer</button></div>`;
-      const keep = () => { f.nom = $('#f-nom').value; f.cat2 = $('#f-cat').value; const pu = $('#f-pu'); if (pu) f.poidsUnitaire = parseNum(pu.value); };
+      const keep = () => { f.nom = $('#f-nom').value; f.cat2 = $('#f-cat').value; const pu = $('#f-pu'); if (pu) f.poidsUnitaire = parseNum(pu.value); f.seuil = parseNum($('#f-seuil').value); };
+      s.el.querySelector('[data-addean]')?.addEventListener('click', async () => {
+        keep();
+        const code = await scanAvecHistorique();
+        if (!code) return;
+        const deja = store.eans.get(code);
+        if (deja && deja.denreeId !== id && !(await askConfirm(`Ce code est déjà associé à « ${store.denrees.get(deja.denreeId)?.nom || '?'} ». Le réassocier ?`, 'Réassocier'))) return;
+        store.setEan(code, { denreeId: id, contenance: f.mode === 'unite' ? undefined : store.refContenance(id), nb: f.mode === 'unite' ? 1 : undefined });
+        toast('Code-barres associé'); setTimeout(draw, 80);
+      });
       s.el.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { keep(); f.mode = b.dataset.m; draw(); }; });
       s.el.querySelectorAll('[data-u]').forEach((b) => { b.onclick = () => { keep(); f.unite = b.dataset.u; draw(); }; });
       s.el.querySelectorAll('[data-lieu]').forEach((b) => { b.onclick = () => { keep(); f.lieu = b.dataset.lieu; draw(); }; });
@@ -468,6 +603,7 @@ function editDenree(id) {
         const doublon = [...store.denrees.entries()].find(([did, d]) => did !== id && norm(d.nom) === norm(f.nom));
         if (doublon) return toast('Une denrée porte déjà ce nom');
         const data = { ...f, emoji: emojiFor(f.nom, f.cat2), lieu: f.lieu || defaultsFor(f.cat2).lieu };
+        if (!(data.seuil > 0)) delete data.seuil;
         if (data.mode === 'unite') delete data.unite; else delete data.poidsUnitaire;
         store.saveDenree(id, data);
         s.close(); toast(ex ? 'Denrée mise à jour' : 'Denrée créée');
@@ -485,7 +621,7 @@ function openEntree() {
   pushLayer();
   pk.path = []; pk.q = ''; $('#pk-q').value = '';
   renderPicker();
-  loadCiqual().then(() => { if (pk.q) renderPicker(); }).catch(() => {});
+  loadRef().then(() => { if (pk.q) renderPicker(); }).catch(() => {});
 }
 
 function closeEntree(fromPop) {
@@ -518,12 +654,19 @@ function renderPicker() {
     html = `<div class="grid">${ds.map(([id, d]) => {
       const lots = store.lotsDe(id).filter((l) => l.qte > 0);
       return `<button class="tile" data-den="${id}"><div class="jar"><span class="emo">${emo(d)}</span></div><div class="nm">${esc(d.nom)}</div><div class="qt">${lots.length ? fmtQte(agreger(d, lots).total, store.uniteDe(d)) : '—'}</div></button>`;
-    }).join('')}<button class="tile add" data-newin="${c2}"><div class="jar"><span class="emo">＋</span></div><div class="nm">Nouvelle denrée</div></button></div>`;
+    }).join('')}<button class="tile add" data-newin="${c2}"><div class="jar"><svg class="plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><div class="nm">Nouvelle denrée</div></button></div>`;
   }
   $('#pk-body').innerHTML = html;
 
   // panier
   const n = draft.lignes.length;
+  let shop = $('#en-shop');
+  if (!shop) { shop = document.createElement('div'); shop.id = 'en-shop'; shop.className = 'shop'; $('#panier-bar').before(shop); }
+  shop.hidden = !draft.magasin?.enseigne;
+  if (draft.magasin?.enseigne) {
+    shop.innerHTML = `<span>🏪 ${esc(draft.magasin.enseigne)}${draft.magasin.ville ? ' · ' + esc(draft.magasin.ville) : ''}</span><button data-noshop aria-label="Retirer le magasin">✕</button>`;
+    shop.querySelector('[data-noshop]').onclick = () => { delete draft.magasin; saveDraft(); renderPicker(); };
+  }
   const bar = $('#panier-bar');
   bar.hidden = !n;
   if (n) {
@@ -540,11 +683,11 @@ function pickerSearch(q) {
   const nq = norm(q);
   const ds = [...store.denrees.entries()].filter(([, d]) => norm(d.nom).includes(nq)).slice(0, 20);
   const noms = new Set([...store.denrees.values()].map((d) => norm(d.nom)));
-  const cq = searchCiqual(q, { limit: 25 }).filter((e) => !noms.has(norm(e[1])));
+  const cq = searchRef(q, { limit: 25 }).filter(([, e]) => !noms.has(norm(e[1])));
   let html = '';
   if (ds.length) html += `<div class="group-title">Mon catalogue</div><div class="list">${ds.map(([id, d]) => `<button class="item" data-den="${id}"><span class="e">${emo(d)}</span><span class="t"><b>${esc(d.nom)}</b><small>${chemin(d.cat2)}</small></span></button>`).join('')}</div>`;
   html += `<div class="group-title">Nouvelle denrée</div><div class="list"><button class="item" data-free="${esc(q)}"><span class="e">＋</span><span class="t"><b>Créer « ${esc(q)} »</b><small>Tu choisiras la catégorie</small></span></button>
-    ${cq.map((e) => `<button class="item" data-ciq="${e[0]}"><span class="e">${emojiFor(e[1], e[3])}</span><span class="t"><b>${esc(e[1])}</b><small>${chemin(e[3])} · Ciqual</small></span></button>`).join('')}</div>`;
+    ${cq.map(([i, e]) => `<button class="item" data-ref="${i}"><span class="e">${emojiFor(e[1], e[2])}</span><span class="t"><b>${esc(e[1])}</b><small>${chemin(e[2])}</small></span></button>`).join('')}</div>`;
   return html;
 }
 
@@ -560,13 +703,15 @@ function bindEntree() {
     else if (t.dataset.den) ligneSheet({ denreeId: t.dataset.den, ...pendingOpts() });
     else if (t.dataset.newin) nouvelleDansCat(t.dataset.newin);
     else if (t.dataset.free !== undefined) ligneSheet({ nouvelle: makeNouvelle({ nom: cap(t.dataset.free), cat2: pk.path[1] || '' }), ...pendingOpts() });
-    else if (t.dataset.ciq) {
-      const e2 = ciqualByCode(+t.dataset.ciq);
-      if (e2) ligneSheet({ nouvelle: makeNouvelle({ nom: e2[1], cat2: e2[3], ciqual: e2[0] }), ...pendingOpts() });
+    else if (t.dataset.ref) {
+      const e2 = refAt(+t.dataset.ref);
+      if (e2) ligneSheet({ nouvelle: makeNouvelle({ nom: e2[1], cat2: e2[2], ciqual: e2[0] }), ...pendingOpts() });
     }
   };
   $('#panier-bar').onclick = () => panierSheet();
   $('#en-scan').onclick = () => scanFlow();
+  $('#en-ticket').onclick = () => $('#ticket-file').click();
+  $('#ticket-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) ticketFlow(f); };
   $('#en-valider').onclick = valider;
 }
 
@@ -578,22 +723,22 @@ function makeNouvelle({ nom, cat2: c2, ciqual, contenance, unite, nb, fromScan }
   let mode = df.mode;
   if (fromScan) mode = nb ? 'unite' : (contenance ? 'poids' : df.mode);
   return {
-    nom, cat2: c2 || '', ciqual: ciqual || undefined, mode, unite: unite || 'g',
+    nom, cat2: c2 || '', ciqual: ciqual || undefined, mode, unite: unite || df.unite,
     poidsUnitaire: nb && contenance ? contenance : poidsUnitaireFor(nom, c2),
     puAuto: !(nb && contenance),
   };
 }
 
-// Nouvelle denrée dans une sous-catégorie : suggestions Ciqual + nom libre
+// Nouvelle denrée dans une sous-catégorie : suggestions du référentiel + nom libre
 function nouvelleDansCat(c2) {
-  loadCiqual().then(() => {
+  loadRef().then(() => {
     openSheet((s) => {
       const opts = pendingOpts();
       const draw = (q = '') => {
         const noms = new Set([...store.denrees.values()].map((d) => norm(d.nom)));
-        const list = searchCiqual(q, { cat2: c2, limit: 60 }).filter((e) => !noms.has(norm(e[1])));
+        const list = searchRef(q, { cat2: c2, limit: 80 }).filter(([, e]) => !noms.has(norm(e[1])));
         s.el.querySelector('#nc-list').innerHTML = (q ? `<button class="item" data-free><span class="e">＋</span><span class="t"><b>Créer « ${esc(q)} »</b></span></button>` : '')
-          + list.map((e) => `<button class="item" data-ciq="${e[0]}"><span class="e">${emojiFor(e[1], e[3])}</span><span class="t"><b>${esc(e[1])}</b><small>${esc(e[2])}</small></span></button>`).join('');
+          + list.map(([i, e]) => `<button class="item" data-ref="${i}"><span class="e">${emojiFor(e[1], e[2])}</span><span class="t"><b>${esc(e[1])}</b></span></button>`).join('');
       };
       s.el.innerHTML = `<div class="sheet-head"><span class="e">${cat2(c2).emoji}</span><div><h2>Nouvelle denrée</h2><small>${chemin(c2)}</small></div></div>
         <div class="field"><input id="nc-q" placeholder="Nom de la denrée (ex. carottes)" autocomplete="off"></div><div class="list" id="nc-list"></div>`;
@@ -603,7 +748,7 @@ function nouvelleDansCat(c2) {
         const b = e.target.closest('button'); if (!b) return;
         let nv;
         if (b.dataset.free !== undefined) nv = makeNouvelle({ nom: cap(inp.value.trim()), cat2: c2 });
-        else { const x = ciqualByCode(+b.dataset.ciq); nv = makeNouvelle({ nom: x[1], cat2: x[3], ciqual: x[0] }); }
+        else { const x = refAt(+b.dataset.ref); nv = makeNouvelle({ nom: x[1], cat2: x[2], ciqual: x[0] }); }
         s.close();
         setTimeout(() => ligneSheet({ nouvelle: nv, ...opts }), 30);
       };
@@ -662,13 +807,14 @@ function ligneSheet(opts) {
           <label class="field"><span>Nom (sans la marque)</span><input id="f-nom" value="${esc(d.nom)}" placeholder="ex. Spaghetti"></label>
           <label class="field"><span>Catégorie</span>${catSelect(d.cat2)}</label>
           <div class="field"><span>Saisie</span><div class="seg"><button type="button" data-m="poids" class="${d.mode === 'poids' ? 'on' : ''}">Au contenant</button><button type="button" data-m="unite" class="${d.mode === 'unite' ? 'on' : ''}">À l'unité</button></div></div>
-          ${d.mode === 'unite' ? `<label class="field"><span>Poids moyen d'une unité (g)</span><input id="f-pu" inputmode="decimal" value="${pu}"></label>`
+          ${d.mode === 'unite' ? (defaultsFor(d.cat2).nonAlim ? '' : `<label class="field"><span>Poids moyen d'une unité (g)</span><input id="f-pu" inputmode="decimal" value="${pu}"></label>`)
             : `<div class="field"><span>Unité</span><div class="seg"><button type="button" data-u="g" class="${d.unite !== 'ml' ? 'on' : ''}">Grammes</button><button type="button" data-u="ml" class="${d.unite === 'ml' ? 'on' : ''}">Millilitres</button></div></div>`}
         </div>` : ''}
         <div class="card"><h4>Quantité</h4>
           <div class="field"><span>${d.mode === 'unite' ? 'Nombre d\'unités' : 'Nombre de contenants'}</span>
             <div class="stepper"><button type="button" data-step="-1">−</button><input id="f-nb" inputmode="decimal" value="${num(f.nb, 1).replace(/\s/g, '')}"><button type="button" data-step="1">＋</button></div></div>
-          ${d.mode === 'unite'
+          ${d.mode === 'unite' && defaultsFor(d.cat2).nonAlim ? ''
+            : d.mode === 'unite'
             ? `<label class="field"><span>Poids total (optionnel, g)</span><input id="f-pt" inputmode="decimal" value="${f.poidsTotal ?? ''}" placeholder="≈ ${num(pu * f.nb, 0)} g estimés"></label>
                <p class="hint">Sans pesée, Reflex estime ${pu} g par unité.</p>`
             : `<div class="field"><span>Contenance d'un contenant</span><div class="unit-in"><input id="f-ct" inputmode="decimal" value="${f.contenance ?? ''}"><span style="align-self:center;color:var(--mute);min-width:24px">${u}</span></div>
@@ -740,7 +886,7 @@ function ligneSheet(opts) {
   });
 }
 
-const cleLigne = (l) => [l.denreeId || 'new:' + norm(l.nouvelleDenree?.nom) + '|' + l.nouvelleDenree?.cat2, l.contenance || '', l.lieu, l.dlc || ''].join('|');
+const cleLigne = (l) => [l.denreeId || 'new:' + norm(l.nouvelleDenree?.nom) + '|' + l.nouvelleDenree?.cat2, l.contenance || '', l.lieu, l.dlc || '', l.libelle || ''].join('|');
 
 function ajouterLigne(l) {
   const ex = draft.lignes.find((x) => cleLigne(x) === cleLigne(l));
@@ -783,21 +929,29 @@ function panierSheet() {
 
 function valider() {
   if (!draft.lignes.length) return;
+  const sansCat = draft.lignes.findIndex((l) => !l.denreeId && !l.nouvelleDenree?.cat2);
+  if (sansCat >= 0) { toast('Une nouvelle denrée n\'a pas de catégorie'); return ligneSheet({ editIndex: sansCat }); }
   const n = draft.lignes.length;
-  store.validerEntree(draft.lignes);
+  store.validerEntree(draft.lignes, draft.magasin);
+  // les denrées achetées sont cochées dans la liste de courses
+  const ids = new Set(draft.lignes.map((l) => l.denreeId).filter(Boolean));
+  const coches = store.cocherCourses(ids);
   draft = { lignes: [] }; saveDraft();
   closeEntree();
-  toast(`Entrée enregistrée : ${n} article${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} au stock`);
+  toast(`Entrée enregistrée : ${n} article${n > 1 ? 's' : ''}${coches ? ` · ${coches} coché${coches > 1 ? 's' : ''} dans la liste` : ''}`);
 }
 
 // ---------- Scan ----------
-let scanPopped = false;
-async function scanFlow() {
-  if (!$('#scan').hidden) return;
-  scanPopped = false;
+async function scanAvecHistorique() {
+  if (!$('#scan').hidden) return null;
   pushLayer();
   const code = await scanner();
-  if (!scanPopped) popLayerUI();
+  popLayerUI();
+  return code;
+}
+
+async function scanFlow() {
+  const code = await scanAvecHistorique();
   if (!code) return;
   vibrate(40);
 
@@ -826,7 +980,7 @@ async function scanFlow() {
   }
   // 3. Open Food Facts
   toast('Recherche du produit…', null, null, 8000);
-  const [off] = await Promise.all([lookupOFF(code), loadCiqual().catch(() => null)]);
+  const [off] = await Promise.all([lookupOFF(code), loadRef().catch(() => null)]);
   $('#toast').hidden = true;
   if (!off || off.erreur) {
     pk.pendingEan = code; pk.pendingNom = null; pk.q = ''; $('#pk-q').value = '';
@@ -834,8 +988,8 @@ async function scanFlow() {
     toast(off?.erreur ? 'Pas de réseau : choisis la denrée à la main' : 'Produit inconnu d\'Open Food Facts : choisis la denrée');
     return;
   }
-  const cq = off.ciqual ? ciqualByCode(off.ciqual) : null;
-  const c2 = off.cat2 || cq?.[3] || '';
+  const cq = refByCode(off.ciqual);
+  const c2 = off.cat2 || cq?.[2] || '';
   // denrées existantes candidates : même code Ciqual, même nom, ou même sous-catégorie
   const all = [...store.denrees.entries()];
   const exact = all.find(([, d]) => (off.ciqual && d.ciqual === off.ciqual && norm(d.nom) === off.cle) || norm(d.nom) === off.cle);
@@ -844,6 +998,157 @@ async function scanFlow() {
   const sugg = all.filter(([, d]) => (off.ciqual && d.ciqual === off.ciqual) || (c2 && d.cat2 === c2)).map(([id]) => id).slice(0, 8);
   const nom = off.nom || cq?.[1] || '';
   ligneSheet({ ...base, nouvelle: makeNouvelle({ nom, cat2: c2, ciqual: off.ciqual || cq?.[0], contenance: off.contenance, unite: off.unite, nb: off.nb, fromScan: true }), suggestions: sugg });
+}
+
+// =====================================================================
+// Ticket de caisse
+// =====================================================================
+async function ticketFlow(file) {
+  let annule = false;
+  const s = openSheet((s) => {
+    s.el.innerHTML = `<div class="sheet-head"><span class="e">🧾</span><div><h2>Lecture du ticket</h2><small id="tk-etape">Préparation…</small></div></div>
+      <div class="progress"><i id="tk-bar"></i></div><p class="hint">Tout se fait sur le téléphone. La première lecture charge le lecteur (≈ 9 Mo), les suivantes sont plus rapides.</p>`;
+  });
+  s.onClose = () => { annule = true; };
+  try {
+    const [texte] = await Promise.all([
+      lireTicket(file, (t, p) => { const e = $('#tk-etape'), b = $('#tk-bar'); if (e) e.textContent = t; if (b) b.style.width = Math.round(p * 100) + '%'; }),
+      loadRef(),
+    ]);
+    if (annule) return;
+    s.close();
+    const res = interpreterTicket(texte);
+    res.texte = texte;
+    if (!res.articles.length) {
+      toast('Aucun article reconnu sur ce ticket. Essaie une photo plus nette, bien à plat.', null, null, 5000);
+      return;
+    }
+    revueTicket(res);
+  } catch (e) {
+    console.error(e);
+    if (!annule) { s.close(); toast('Lecture impossible : ' + e.message, null, null, 5000); }
+  }
+}
+
+// Associe chaque ligne du ticket à une denrée : libellé appris > catalogue > référentiel
+function associer(art, candidats) {
+  const appris = store.libelles.get(cleLibelle(art.libelle));
+  if (appris && store.denrees.has(appris.denreeId)) return { type: 'denree', id: appris.denreeId, appris: true };
+  const t = trouverDenree(art.libelle, candidats);
+  return t ? { type: t.type, id: t.id } : null;
+}
+
+function nomCible(c) {
+  if (!c) return null;
+  if (c.type === 'denree') { const d = store.denrees.get(c.id); return d ? { nom: d.nom, emoji: emo(d) } : null; }
+  if (c.type === 'ref') { const e = refAt(c.id); return { nom: e[1], emoji: emojiFor(e[1], e[2]), nouvelle: true }; }
+  if (c.type === 'nouvelle') return { nom: c.nouvelle.nom, emoji: emojiFor(c.nouvelle.nom, c.nouvelle.cat2), nouvelle: true };
+  return null;
+}
+
+function revueTicket(res) {
+  const candidats = preparerCandidats(store.denrees, refData());
+  const arts = res.articles.map((a) => { const cible = associer(a, candidats); return { ...a, cible, on: !!cible }; });
+  const mag = { enseigne: res.enseigne, ville: res.ville, cp: res.cp, adresse: res.adresse, dateTicket: res.date };
+  openSheet((s) => {
+    const draw = () => {
+      const sel = arts.filter((a) => a.on);
+      const somme = sel.reduce((t, a) => t + a.prix, 0);
+      const reconnus = arts.filter((a) => a.cible).length;
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">🧾</span><div><h2>Ticket lu</h2><small>${arts.length} ligne${arts.length > 1 ? 's' : ''} · ${reconnus} reconnue${reconnus > 1 ? 's' : ''}${res.total ? ' · total ' + fmtPrix(res.total) : ''}</small></div></div>
+        <div class="card"><h4>Magasin</h4>
+          <div class="row"><label class="field grow"><span>Enseigne</span><input id="tk-ens" value="${esc(mag.enseigne)}"></label><label class="field grow"><span>Ville</span><input id="tk-ville" value="${esc(mag.ville)}"></label></div>
+          ${mag.adresse || mag.dateTicket ? `<p class="hint">${esc(mag.adresse || '')}${mag.cp ? ' · ' + mag.cp : ''}${mag.dateTicket ? ' · ticket du ' + fmtDate(mag.dateTicket, { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</p>` : ''}
+        </div>
+        <div class="card"><h4>Articles</h4>${arts.map((a, i) => {
+          const c = nomCible(a.cible);
+          const q = [a.qte > 1 ? `${a.qte} ×` : '', a.poids ? fmtQte(a.poids, 'g') : '', a.contenance ? (a.nbParLot ? a.nbParLot + ' × ' : '') + fmtQte(a.contenance, a.unite) : ''].filter(Boolean).join(' · ');
+          return `<div class="tk-line"><button class="ck2 ${a.on ? 'on' : ''}" data-tog="${i}">${a.on ? '✓' : ''}</button>
+            <div class="t"><code>${esc(a.libelle)}</code><button data-pick="${i}" class="${c ? '' : 'none'}">${c ? `${c.emoji} ${esc(c.nom)}${c.nouvelle ? ' <span class="tag">nouvelle</span>' : ''}` : 'Choisir la denrée…'}</button>${q ? `<small style="color:var(--mute);display:block">${q}</small>` : ''}</div>
+            <span class="p">${fmtPrix(a.prix)}</span></div>`;
+        }).join('')}</div>
+        ${res.total && Math.abs(res.total - res.somme) > 0.05 ? `<p class="hint" style="margin:0 4px 10px">⚠️ Somme lue ${fmtPrix(res.somme)} ≠ total ${fmtPrix(res.total)} : une ligne a pu être mal lue.</p>` : ''}
+        <div class="actions"><button class="btn" data-n>Annuler</button><button class="btn primary" data-y ${sel.length ? '' : 'disabled'}>Ajouter ${sel.length} au panier${somme ? ' · ' + fmtPrix(somme) : ''}</button></div>`;
+      const keep = () => { mag.enseigne = $('#tk-ens').value.trim(); mag.ville = $('#tk-ville').value.trim(); };
+      s.el.querySelectorAll('[data-tog]').forEach((b) => { b.onclick = () => { keep(); const a = arts[+b.dataset.tog]; if (!a.cible && !a.on) return choisir(+b.dataset.tog); a.on = !a.on; draw(); }; });
+      s.el.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => { keep(); choisir(+b.dataset.pick); }; });
+      s.el.querySelector('[data-n]').onclick = () => s.close();
+      s.el.querySelector('[data-y]').onclick = () => {
+        keep();
+        let n = 0;
+        for (const a of arts.filter((x) => x.on && x.cible)) { ajouterLigne(ligneDepuisTicket(a)); n++; }
+        draft.magasin = clean0(mag);
+        saveDraft(); s.close(); renderPicker();
+        toast(`${n} article${n > 1 ? 's' : ''} du ticket ajouté${n > 1 ? 's' : ''} : vérifie le panier puis valide`);
+      };
+    };
+    const choisir = (i) => choisirDenree(arts[i].libelle, (cible) => { arts[i].cible = cible; arts[i].on = true; draw(); });
+    draw();
+  });
+}
+const clean0 = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
+
+// Transforme une ligne de ticket en ligne de panier
+function ligneDepuisTicket(a) {
+  let denreeId = null, nouvelle = null;
+  if (a.cible.type === 'denree') denreeId = a.cible.id;
+  else if (a.cible.type === 'ref') { const e = refAt(a.cible.id); nouvelle = makeNouvelle({ nom: e[1], cat2: e[2], ciqual: e[0] }); }
+  else nouvelle = a.cible.nouvelle;
+  if (nouvelle) {
+    nouvelle.emoji = emojiFor(nouvelle.nom, nouvelle.cat2);
+    if (nouvelle.mode === 'unite') delete nouvelle.unite; else delete nouvelle.poidsUnitaire;
+    delete nouvelle.puAuto;
+    if (a.unite && nouvelle.mode !== 'unite') nouvelle.unite = a.unite;
+  }
+  const d = denreeId ? store.denrees.get(denreeId) : nouvelle;
+  const l = { denreeId, nouvelleDenree: nouvelle, lieu: d.lieu || defaultsFor(d.cat2).lieu, prix: a.prix, libelle: a.libelle, poidsTotal: null, contenance: null, nb: a.qte || 1 };
+  if (d.mode === 'unite') {
+    if (a.nbParLot) l.nb = (a.qte || 1) * a.nbParLot;
+    if (a.poids) {
+      const pu = d.poidsUnitaire || poidsUnitaireFor(d.nom, d.cat2);
+      l.nb = Math.max(1, Math.round(a.poids / pu));
+      l.poidsTotal = a.poids;
+    }
+  } else {
+    l.contenance = a.poids || a.contenance || (denreeId && derniereContenance(denreeId)) || (store.libelles.get(cleLibelle(a.libelle))?.contenance) || 500;
+    if (a.nbParLot && a.contenance) { l.contenance = a.contenance; l.nb = (a.qte || 1) * a.nbParLot; }
+  }
+  return l;
+}
+
+// Choix d'une denrée pour un libellé : catalogue, référentiel ou création
+function choisirDenree(libelle, cb) {
+  openSheet((s) => {
+    const premier = norm(libelle).replace(/[^a-z ]/g, ' ').split(/\s+/).find((t) => t.length >= 3) || '';
+    let cat = '';
+    const draw = (q) => {
+      const nq = norm(q);
+      const ds = [...store.denrees.entries()].filter(([, d]) => !nq || norm(d.nom).includes(nq)).slice(0, 15);
+      const noms = new Set([...store.denrees.values()].map((d) => norm(d.nom)));
+      const rs = q ? searchRef(q, { limit: 20 }).filter(([, e]) => !noms.has(norm(e[1]))) : [];
+      s.el.querySelector('#ch-list').innerHTML =
+        (ds.length ? `<div class="group-title">Mon catalogue</div><div class="list">${ds.map(([id, d]) => `<button class="item" data-den="${id}"><span class="e">${emo(d)}</span><span class="t"><b>${esc(d.nom)}</b><small>${chemin(d.cat2)}</small></span></button>`).join('')}</div>` : '')
+        + (rs.length ? `<div class="group-title">Référentiel</div><div class="list">${rs.map(([i, e]) => `<button class="item" data-ref="${i}"><span class="e">${emojiFor(e[1], e[2])}</span><span class="t"><b>${esc(e[1])}</b><small>${chemin(e[2])}</small></span></button>`).join('')}</div>` : '')
+        + (q ? `<div class="group-title">Créer « ${esc(cap(q))} »</div><div class="card"><label class="field"><span>Catégorie</span>${catSelect(cat)}</label><button class="btn primary block" data-creer>Créer cette denrée</button></div>` : '');
+      const cs = s.el.querySelector('#f-cat'); if (cs) cs.onchange = () => { cat = cs.value; };
+    };
+    s.el.innerHTML = `<div class="sheet-head"><span class="e">🔎</span><div><h2>Quelle denrée ?</h2><small style="font-family:ui-monospace,monospace">${esc(libelle)}</small></div></div>
+      <div class="field"><input id="ch-q" value="${esc(premier)}" placeholder="Nom de la denrée" autocomplete="off"></div><div id="ch-list"></div>
+      <p class="hint">Reflex retiendra ce libellé pour les prochains tickets.</p>`;
+    const inp = s.el.querySelector('#ch-q');
+    inp.oninput = () => draw(inp.value.trim());
+    s.el.querySelector('#ch-list').onclick = (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.den) { s.close(); cb({ type: 'denree', id: b.dataset.den }); }
+      else if (b.dataset.ref) { s.close(); cb({ type: 'ref', id: +b.dataset.ref }); }
+      else if (b.dataset.creer !== undefined) {
+        const nom = cap(inp.value.trim());
+        if (!cat) return toast('Choisis une catégorie');
+        s.close(); cb({ type: 'nouvelle', nouvelle: makeNouvelle({ nom, cat2: cat }) });
+      }
+    };
+    draw(premier);
+  });
 }
 
 // =====================================================================
@@ -861,6 +1166,16 @@ function exporter() {
 // =====================================================================
 // Démarrage
 // =====================================================================
+// Données saisies en mode local avant la connexion : proposer de les envoyer dans la base partagée
+async function proposerMigration() {
+  const loc = store.donneesLocales();
+  if (!loc || localStorage.getItem('reflex.migration') === 'non') return;
+  await new Promise((r) => setTimeout(r, 1500));
+  const ok = await askConfirm(`Ce téléphone contient des données saisies hors synchro (${loc.nbDenrees} denrée${loc.nbDenrees > 1 ? 's' : ''}, ${loc.nbEntrees} entrée${loc.nbEntrees > 1 ? 's' : ''}). Les envoyer dans la base partagée ?`, 'Envoyer');
+  if (ok) { const n = store.importer(loc.donnees); toast(`${n} éléments envoyés`); store.oublierLocal(); }
+  else localStorage.setItem('reflex.migration', 'non');
+}
+
 async function startFirebase() {
   try {
     const [appM, authM, fs] = await Promise.all([
@@ -880,7 +1195,7 @@ async function startFirebase() {
     signOutFn = () => authM.signOut(auth).then(() => location.reload());
     authM.onAuthStateChanged(auth, (u) => {
       if (u) {
-        if (fbUser?.uid !== u.uid) { fbUser = u; store.start(store.firebase(fs, db, u.uid)); }
+        if (fbUser?.uid !== u.uid) { fbUser = u; store.start(store.firebase(fs, db, u.uid)); proposerMigration(); }
         $('#login').hidden = true; render();
       } else { fbUser = null; $('#login').hidden = false; }
     });
@@ -902,7 +1217,11 @@ function init() {
   store.onChange(() => render());
   window.addEventListener('online', render);
   window.addEventListener('offline', render);
-  if (firebaseConfig) startFirebase(); else store.start(store.local());
+  if (firebaseConfig && typeof firebaseConfig === 'object' && firebaseConfig.apiKey && firebaseConfig.projectId) startFirebase();
+  else {
+    if (firebaseConfig) firebaseErreur = 'apiKey ou projectId manquant';
+    store.start(store.local());
+  }
   render();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('./sw.js').catch(() => {});
 }

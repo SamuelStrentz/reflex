@@ -2,7 +2,24 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
-## Lot 1 : ce qui est en place
+## Lot 2 : nouveautés
+
+- **Ticket de caisse** (bouton 🧾 de l'entrée de stock) : photo du ticket, lecture sur le téléphone (Tesseract, hors ligne), puis interprétation :
+  - enseigne (une quarantaine de chaînes reconnues, avec tolérance aux erreurs de lecture), adresse, code postal, ville et date ;
+  - articles avec prix, quantités (« 2 x 1,25 »), pesées (« 0,524 kg x 2,85 €/kg »), remises déduites de l'article, contenance lue dans le libellé (500G, 4X125G, 2L, X12) ;
+  - chaque libellé est rattaché à une denrée (libellé déjà appris, sinon catalogue, sinon référentiel) ; les libellés corrigés ou confirmés sont **appris** pour les tickets suivants ;
+  - écart signalé si la somme lue diffère du total.
+- **Magasin** enregistré sur l'entrée (enseigne et ville), visible dans l'historique.
+- **Stock minimum** par denrée → **Manquants** en tête de l'onglet Courses (ajout un par un ou « Tout ajouter »). Les articles de la liste sont cochés automatiquement à la validation d'une entrée.
+- **Alertes DLC** : bandeau sur le stock et pastille sur l'onglet (périmé ou sous 3 jours), liste « À consommer vite » sur 7 jours.
+- **Perte** avec motif (périmé, abîmé, jeté, autre), journalisée à part des consommations.
+- **Non alimentaire** : familles Entretien, Hygiène et Animaux, nouveau lieu « Réserve ». Le scan interroge aussi Open Beauty Facts et Open Products Facts.
+- **Référentiel simplifié** : « Clémentine », « Carotte », « Filet de poulet », sans détails superflus (1 780 denrées).
+- **Codes-barres** : un code inconnu est retenu dès la validation de l'entrée, quel que soit le chemin (catégories, recherche, création). On peut aussi associer un code à une denrée depuis le catalogue.
+- **Feuilles rétractables** : glisser la languette vers le bas (ou la toucher) réduit la feuille, la toucher la rouvre.
+- **Synchro** : diagnostic dans Réglages si la configuration Firebase est absente ; à la première connexion, proposition d'envoyer dans la base partagée les données saisies en mode local.
+
+## Lot 1
 
 - **Stock** : une vignette par denrée, avec une jauge de remplissage (contenant entamé), le nombre de contenants et la quantité restante. Filtres Frigo / Congélateur / Épicerie et recherche.
 - **Fiche denrée** (appui sur une vignette) : sorties rapides (−50 g, −½ paquet, −1 carotte…), « Tout est fini », annulation de la dernière sortie, correction du stock, détail des lots (lieu, DLC, prix) modifiables.
@@ -17,6 +34,15 @@ Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos
 - **Réglages** : catalogue des denrées (modifier, retirer un code-barres, supprimer), scan en rafale, ajout express, export et import JSON.
 - **Hors ligne** : l'appli s'ouvre sans réseau (service worker) et Firestore met les modifications en file d'attente jusqu'au retour du réseau.
 - Chaque mouvement de stock (entrée, sortie, correction) est journalisé dans la collection `mouvements` pour les statistiques du lot 4.
+
+## Si l'appli ne demande pas de connexion Google
+
+C'est qu'elle tourne en **mode local** (Réglages → « Mode local : pas de synchronisation »). Vérifier dans l'ordre :
+
+1. `js/firebase-config.js` : la ligne active doit être `export const firebaseConfig = { apiKey: …, projectId: …, … };` (et non `null`, ni la config collée dans le bloc de commentaire `/* Exemple */`).
+2. Le fichier modifié est bien poussé sur `main` et le workflow *Déploiement GitHub Pages* est vert (onglet Actions).
+3. Ouvrir `https://<pseudo>.github.io/reflex/js/firebase-config.js` dans le navigateur : on doit y voir la config.
+4. Sur chaque téléphone : fermer complètement l'appli puis la rouvrir (deux fois si besoin, le temps que la nouvelle version remplace l'ancienne).
 
 ## Mise en route
 
@@ -38,10 +64,12 @@ js/app.js             écrans et interactions
 js/store.js           données : modèle de stock, lots, entrées, Firebase / local
 js/categories.js      arbre des catégories, lieux, émojis, poids moyens par unité
 js/off.js             identification EAN via Open Food Facts
-js/ciqual.js          recherche dans la table Ciqual
+js/referentiel.js     recherche dans le référentiel de denrées
+js/ticket.js          lecture (OCR) et interprétation des tickets de caisse
 js/scanner.js         caméra : BarcodeDetector natif, sinon ZXing
 js/vendor/zxing.min.js  lecteur de codes-barres (Apache 2.0)
-data/ciqual.json      2 485 denrées Ciqual 2025 classées dans nos catégories
+data/referentiel.json 1 780 denrées (Ciqual 2025 simplifiée + courantes + non alimentaire)
+js/vendor/tesseract/  lecteur de tickets hors ligne et données françaises (Apache 2.0)
 sw.js                 cache hors ligne
 boite-a-idees/        idées et lots à venir
 ```
@@ -50,16 +78,18 @@ boite-a-idees/        idées et lots à venir
 
 | Collection | Contenu |
 |---|---|
-| `denrees` | nom, `cat2`, `mode` (`poids` = au contenant, `unite`), `unite` (g/ml), `poidsUnitaire`, `lieu` par défaut, `ciqual` |
+| `denrees` | nom, `cat2`, `mode` (`poids` = au contenant, `unite`), `unite` (g/ml), `poidsUnitaire`, `lieu` par défaut, `seuil`, `ciqual` |
 | `lots` | un lot par ligne d'entrée : `denreeId`, `lieu`, `contenance`, `qteInit`, `qte` restante, `dlc`, `prix`, `entreeId` |
-| `entrees` | date, lignes (copie figée), total |
+| `entrees` | date, lignes (copie figée), total, magasin |
 | `eans` | code EAN → `denreeId`, contenance ou nombre d'unités, nom du produit |
-| `mouvements` | journal : entrée, sortie, correction (pour les stats) |
-| `courses` | liste de courses libre |
+| `mouvements` | journal : entrée, sortie, correction, perte avec motif (pour les stats) |
+| `courses` | liste de courses (lien optionnel vers une denrée) |
+| `libelles` | libellé de ticket → denrée, appris au fil des tickets |
 
 Le code Ciqual stocké sur chaque denrée servira de pivot pour le lien avec Marendon (lot 3).
 
 ## Sources
 
-- Open Food Facts, base sous licence ODbL.
+- Open Food Facts, Open Beauty Facts, Open Products Facts, bases sous licence ODbL.
+- Tesseract.js (Apache 2.0) pour la lecture des tickets.
 - Table de composition nutritionnelle Ciqual 2025, Anses.

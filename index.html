@@ -26,10 +26,10 @@
   <main id="view"></main>
 
   <nav id="tabs" class="tabs">
-    <button data-tab="stock" class="on"><span>📦</span>Stock</button>
+    <button data-tab="stock" class="on"><span>📦</span>Stock<b class="dot" id="dot-dlc" hidden></b></button>
     <button data-tab="historique"><span>🧾</span>Historique</button>
-    <button id="fab" class="fab" aria-label="Entrée de stock">＋</button>
-    <button data-tab="courses"><span>📝</span>Courses</button>
+    <button id="fab" class="fab" aria-label="Entrée de stock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg></button>
+    <button data-tab="courses"><span>📝</span>Courses<b class="dot" id="dot-manq" hidden></b></button>
     <button data-tab="reglages"><span>⚙️</span>Réglages</button>
   </nav>
 
@@ -47,7 +47,9 @@
     <button id="panier-bar" class="panier-bar" hidden></button>
     <footer class="entree-foot">
       <button id="en-scan" class="btn primary scan-btn"><span>▥</span> Scanner</button>
+      <button id="en-ticket" class="btn ticket-btn">🧾 Ticket</button>
       <button id="en-valider" class="btn valider" disabled>Valider</button>
+      <input type="file" id="ticket-file" accept="image/*" hidden>
     </footer>
   </section>
 

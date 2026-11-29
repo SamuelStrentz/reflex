@@ -26,22 +26,41 @@ const TAGS = {
   'en:fishes': 'poisson', 'en:smoked-fishes': 'poisson', 'en:seafood': 'mer', 'en:shrimps': 'mer', 'en:mussels': 'mer',
   'en:poultries': 'volaille', 'en:chickens': 'volaille', 'en:beef': 'boeuf', 'en:ground-beef': 'boeuf', 'en:pork': 'porc', 'en:lamb': 'agneau',
   'en:dried-fruits': 'secs', 'en:nuts': 'secs', 'en:frozen-vegetables': 'legumes-autres', 'en:mushrooms': 'champignons',
-  'en:potatoes': 'racines', 'en:fruits': 'fruits-autres', 'en:vegetables': 'legumes-autres',
+  'en:potatoes': 'racines',
+  // non alimentaire (Open Beauty Facts / Open Products Facts)
+  'en:laundry-detergents': 'lessive', 'en:fabric-softeners': 'lessive', 'en:laundry': 'lessive',
+  'en:dishwashing-liquids': 'vaisselle', 'en:dishwasher-tablets': 'vaisselle', 'en:dishwasher-products': 'vaisselle', 'en:sponges': 'vaisselle',
+  'en:cleaning-products': 'nettoyants', 'en:household-cleaners': 'nettoyants', 'en:bleach': 'nettoyants', 'en:multi-purpose-cleaners': 'nettoyants',
+  'en:toilet-paper': 'papier', 'en:paper-towels': 'papier', 'en:tissues': 'papier', 'en:trash-bags': 'emballages', 'en:aluminium-foils': 'emballages',
+  'en:shower-gels': 'corps', 'en:soaps': 'corps', 'en:shampoos': 'cheveux', 'en:hair-conditioners': 'cheveux',
+  'en:toothpastes': 'dents', 'en:toothbrushes': 'dents', 'en:deodorants': 'soins', 'en:sunscreens': 'soins', 'en:razors': 'soins', 'en:moisturizers': 'soins',
+  'en:dog-food': 'chien', 'en:dry-dog-food': 'chien', 'en:dog-treats': 'chien', 'en:cat-food': 'chat', 'en:cat-litters': 'chat', 'en:pet-food': 'chien', 'en:fruits': 'fruits-autres', 'en:vegetables': 'legumes-autres',
 };
 
-export async function lookupOFF(ean) {
+// Open Food Facts, puis Open Beauty Facts et Open Products Facts pour le non alimentaire
+const BASES = ['world.openfoodfacts.org', 'world.openbeautyfacts.org', 'world.openproductsfacts.org'];
+
+async function interroger(host, ean) {
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 8000);
+  const t = setTimeout(() => ctrl.abort(), 7000);
   try {
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(ean)}?fields=${FIELDS}&lc=fr`, { signal: ctrl.signal });
-    if (!r.ok) return null;
+    const r = await fetch(`https://${host}/api/v2/product/${encodeURIComponent(ean)}?fields=${FIELDS}&lc=fr`, { signal: ctrl.signal });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
-    if (j.status !== 1 || !j.product) return null;
-    return parse(j.product);
-  } catch (e) {
-    console.warn('OFF', e);
-    return { erreur: true };
+    return j.status === 1 && j.product ? j.product : null;
   } finally { clearTimeout(t); }
+}
+
+export async function lookupOFF(ean) {
+  let erreurs = 0;
+  for (const host of BASES) {
+    try {
+      const p = await interroger(host, ean);
+      if (p) return parse(p);
+    } catch (e) { console.warn(host, e); erreurs++; }
+  }
+  return erreurs === BASES.length ? { erreur: true } : null;
 }
 
 export function parse(p) {

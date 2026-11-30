@@ -62,6 +62,7 @@ export const ICONES_CATEGORIES = {
 
 let data = null, prep = null, loading = null, parNom = null;
 const memo = new Map();
+const SEUIL_DOUTE = 0.8, ECART_DOUTE = 0.02;
 
 export function preparer(json) {
   data = json;
@@ -111,18 +112,26 @@ export function trouverIcone(nom, famille) {
   return r;
 }
 
-function calculerIcone(nom, famille) {
+// Comme trouverIcone, mais indique aussi si le choix est douteux (plusieurs icônes différentes à égalité, ou score faible)
+export function evaluerIcone(nom, famille) {
+  if (!prep) return { f: null, doute: false };
+  const r = calculerIcone(nom, famille, true);
+  return r || { f: null, doute: false };
+}
+
+function calculerIcone(nom, famille, detail) {
+  const sur = (f) => (detail ? { f, doute: false, s1: 9, s2: 0 } : f);
   const impose = IMPOSES[plat(nom).trim().replace(/s$/, '')] || IMPOSES[plat(nom).trim()];
-  if (impose && parNom.get(plat(impose))) return parNom.get(plat(impose));
+  if (impose && parNom.get(plat(impose))) return sur(parNom.get(plat(impose)));
   const exact = parNom.get(plat(nom).trim());
-  if (exact) return exact;
+  if (exact) return sur(exact);
   const q = [...new Set(toks(nom))];
   if (!q.length) return null;
   const pref = RAYONS_PAR_FAMILLE[famille] || null;
   const veutSurgele = q.some((t) => /^surg|^congel/.test(t));
   // 1er passage sans le rayon Surgelés (sauf demande explicite), 2e passage avec, faute de mieux
   for (const avecSurgeles of veutSurgele ? [true] : [false, true]) {
-    let best = null;
+    let best = null, second = null;
     for (const x of prep) {
       if (x.surgele && !avecSurgeles) continue;
       let hit = 0;
@@ -138,9 +147,16 @@ function calculerIcone(nom, famille) {
       if (x.variante) s -= 0.03;
       if (pref) s += pref.includes(x.r) ? 0.15 : -0.3;
       s += hit * 0.01; // à score égal, l'icône qui reprend le plus de mots du nom
-      if (!best || s > best.s || (s === best.s && x.nom.length < best.x.nom.length)) best = { s, x };
+      if (!best || s > best.s || (s === best.s && x.nom.length < best.x.nom.length)) { second = best; best = { s, x }; }
+      else if (!second || s > second.s) second = { s, x };
     }
-    if (best && best.s >= 0.62) return best.x.f;
+    if (best && best.s >= 0.62) {
+      if (!detail) return best.x.f;
+      // doute : une autre icône d'un autre produit fait presque aussi bien, ou la correspondance est faible
+      const autre = second && second.x.nt[0] !== best.x.nt[0] ? second.s : 0;
+      return { f: best.x.f, s1: best.s, s2: autre, doute: best.s < SEUIL_DOUTE || (best.s < 1 && best.s - autre < ECART_DOUTE) };
+    }
+    second = null;
   }
   return null;
 }

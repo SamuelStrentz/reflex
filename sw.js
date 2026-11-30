@@ -1,10 +1,10 @@
 // Service worker : appli utilisable hors ligne (coquille + Ciqual + SDK Firebase en cache)
-const CACHE = 'reflex-v5.0.0';
+const CACHE = 'reflex-v6.0.0';
 const APP = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/app.js', './js/store.js', './js/categories.js', './js/util.js', './js/off.js', './js/referentiel.js', './js/ticket.js', './js/foyer.js', './js/icones.js', './js/scanner.js', './js/firebase-config.js',
+  './js/app.js', './js/store.js', './js/categories.js', './js/util.js', './js/off.js', './js/referentiel.js', './js/ticket.js', './js/foyer.js', './js/icones.js', './js/notifs.js', './js/scanner.js', './js/firebase-config.js',
   './js/vendor/zxing.min.js', './data/referentiel.json',
-  './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable.png',
+  './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable.png', './icons/badge-96.png',
 ];
 
 self.addEventListener('install', (e) => {
@@ -39,4 +39,27 @@ self.addEventListener('fetch', (e) => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
     return res;
   }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('./index.html'))));
+});
+
+// ---------- Notifications (entrées de stock des autres membres du foyer) ----------
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { corps: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.titre || 'Reflex', {
+    body: d.corps || '',
+    icon: './icons/icon-192.png',
+    badge: './icons/badge-96.png',
+    tag: 'reflex-entree',
+    renotify: true,
+    data: { url: d.url || './' },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || './';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
+    for (const c of cs) if ('focus' in c) { c.navigate?.(url); return c.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });

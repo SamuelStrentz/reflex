@@ -3,13 +3,14 @@ import { CATEGORIES, LIEUX, cat1, cat2, lieu, defaultsFor, emojiFor, poidsUnitai
 import { $, $$, esc, fmtQte, fmtPrix, fmtDate, joursAvant, parseNum, num, vibrate } from './util.js';
 import { lookupOFF } from './off.js';
 import { loadRef, searchRef, refAt, refByCode, refData } from './referentiel.js';
-import { loadIcones, iconesPretes, trouverIcone, iconeCategorie, urlIcone, chercherIcones } from './icones.js';
+import { loadIcones, iconesPretes, trouverIcone, evaluerIcone, iconeCategorie, urlIcone, chercherIcones } from './icones.js';
 import { lireTicket, interpreterTicket, preparerCandidats, trouverDenree } from './ticket.js';
 import { scanner } from './scanner.js';
 import { firebaseConfig } from './firebase-config.js';
 import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
+import * as notifs from './notifs.js';
 
-const VERSION = '5.0.0';
+const VERSION = '6.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
@@ -20,10 +21,11 @@ let draft = { lignes: [] };
 const saveDraft = () => {};
 localStorage.removeItem('reflex.draft');
 
-const ui = { tab: 'stock', sub: null, lieu: '', q: '', catQ: '', open: new Set(), src: '', sel: null };
+const ui = { tab: 'stock', sub: null, lieu: 'frigo', q: '', catQ: '', open: new Set(), src: '', sel: null };
 const pk = { path: [], q: '', pendingEan: null, pendingNom: null };
 let fbUser = null, signOutFn = null, firebaseErreur = '';
-const fb = { fs: null, db: null, foyer: null, membres: [] };
+const fb = { fs: null, db: null, foyer: null, membres: [], config: null, etatNotif: null };
+const ctxNotif = () => ({ fs: fb.fs, db: fb.db, foyer: fb.foyer, user: fbUser, config: fb.config });
 
 // =====================================================================
 // Rendu
@@ -60,14 +62,30 @@ const den = (lg) => (lg.denreeId ? store.denrees.get(lg.denreeId) : lg.nouvelleD
 const img = (f) => `<img class="ico" src="${urlIcone(f)}" alt="" loading="lazy" decoding="async">`;
 const autoIcone = (nom, c2) => (iconesPretes() && nom ? trouverIcone(nom, cat2(c2)?.parent.id) : null);
 const iconeDe = (d) => (d.icone && d.icone !== '-' ? d.icone : d.icone === undefined ? autoIcone(d.nom, d.cat2) : null);
-const emo = (d) => { const f = iconeDe(d); return f ? img(f) : (d.emoji || emojiFor(d.nom, d.cat2)); };
+const ICO_DOUTE = '<span class="ico ico-q" title="Icône à choisir">?</span>';
+const emo = (d) => { if (d.iconeDoute) return ICO_DOUTE; const f = iconeDe(d); return f ? img(f) : (d.emoji || emojiFor(d.nom, d.cat2)); };
 const picNom = (nom, c2, f) => { const x = f || autoIcone(nom, c2); return x ? img(x) : emojiFor(nom, c2); };
 const picCat = (id, fam, emoji) => { const f = iconesPretes() && id ? iconeCategorie(id, fam) : null; return f ? img(f) : emoji; };
 const emoLigne = (l) => { const d = store.denrees.get(l.denreeId); return d ? emo(d) : picNom(l.nom, l.cat2); };
 // Fixe l'icône automatique d'une denrée (à la création ou au renommage)
-function avecIcone(d, forcer) {
-  if ((d.icone === undefined || forcer) && iconesPretes()) { d.icone = autoIcone(d.nom, d.cat2) || '-'; d.iconeAuto = true; }
+// avecDoute : en cas d'hésitation entre plusieurs icônes, la denrée est marquée « ? » (à choisir)
+function avecIcone(d, forcer, avecDoute) {
+  if ((d.icone === undefined || forcer) && iconesPretes()) {
+    if (avecDoute) {
+      const r = evaluerIcone(d.nom, cat2(d.cat2)?.parent.id);
+      d.icone = r.f || '-';
+      if (r.doute || !r.f) d.iconeDoute = true; else delete d.iconeDoute;
+    } else { d.icone = autoIcone(d.nom, d.cat2) || '-'; delete d.iconeDoute; }
+    d.iconeAuto = true;
+  }
   return d;
+}
+// Icône choisie à la main pour une denrée du catalogue
+function fixerIcone(id, f) {
+  const d = store.denrees.get(id); if (!d) return;
+  const n = { ...d, icone: f, iconeAuto: false };
+  delete n.iconeDoute;
+  store.saveDenree(id, n);
 }
 const chemin = (c2) => { const s = cat2(c2); return s ? `${s.parent.nom} › ${s.nom}` : 'Sans catégorie'; };
 
@@ -260,6 +278,9 @@ const VIEWS = {
         if (a === 'export') exporter();
         if (a === 'partager') partagerCode();
         if (a === 'rejoindre') rejoindreSheet();
+        if (a === 'relais') configRelaisSheet();
+        if (a === 'notif') basculerNotifs();
+        if (a === 'notiftest') testerNotif();
         if (a === 'import') $('#re-file').click();
         if (a === 'logout' && await askConfirm('Se déconnecter de ce téléphone ?', 'Déconnexion')) signOutFn?.();
       };
@@ -285,7 +306,9 @@ const VIEWS = {
         <div class="set">
           <div><span>🏠</span><span class="t">Code du foyer : <b style="letter-spacing:.06em">${esc(fb.foyer || '…')}</b><small>${fb.membres.length} membre${fb.membres.length > 1 ? 's' : ''} : ${esc(fb.membres.join(', '))}</small></span></div>
           <button data-act="partager"><span>📤</span><span class="t">Partager le code<small>L'autre membre le saisit dans « Rejoindre un foyer »</small></span></button>
-          <button data-act="rejoindre"><span>🔑</span><span class="t">Rejoindre un foyer<small>Saisis le code reçu pour partager le même stock</small></span></button>`
+          <button data-act="rejoindre"><span>🔑</span><span class="t">Rejoindre un foyer<small>Saisis le code reçu pour partager le même stock</small></span></button></div>
+        <div class="set-title">Notifications</div>
+        <div class="set">${htmlNotifs()}`
           : `<div><span>⚠️</span><span class="t">Mode local : pas de synchronisation<small>La version en ligne ne contient pas de configuration Firebase (js/firebase-config.js vaut null${firebaseErreur ? ' ou est invalide : ' + esc(firebaseErreur) : ''}). Les données restent sur ce téléphone.</small></span></div>`}</div>
         <div class="set-title">Catalogue</div>
         <div class="set"><button data-act="catalogue"><span>📚</span><span class="t">Denrées<small>${store.denrees.size} denrée${store.denrees.size > 1 ? 's' : ''} · ${store.eans.size} code${store.eans.size > 1 ? 's' : ''}-barres mémorisé${store.eans.size > 1 ? 's' : ''}</small></span><span>›</span></button></div>
@@ -297,7 +320,7 @@ const VIEWS = {
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 5<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 6<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
     },
   },
 
@@ -306,17 +329,26 @@ const VIEWS = {
     shell: () => `<header class="back"><button class="icon" id="ca-back">‹</button><h1>Catalogue</h1></header>
       <div class="search"><input id="ca-q" type="search" placeholder="Chercher une denrée…" autocomplete="off"></div>
       <div style="padding:4px 16px 8px"><button class="btn block" id="ca-new">＋ Nouvelle denrée</button></div>
+      <div class="chips" id="ca-filtre" style="padding-top:0"></div>
       <div id="ca-list" style="padding:0 16px"></div>`,
     bind() {
       $('#ca-back').onclick = () => { ui.sub = null; render(); };
       const q = $('#ca-q'); q.value = ui.catQ;
       q.oninput = () => { ui.catQ = q.value; VIEWS.catalogue.update(); };
       $('#ca-new').onclick = () => editDenree(null);
-      $('#ca-list').onclick = (e) => { const t = e.target.closest('[data-den]'); if (t) editDenree(t.dataset.den); };
+      $('#ca-list').onclick = (e) => {
+        const ic = e.target.closest('[data-ico-den]');
+        if (ic) { const id = ic.dataset.icoDen; const d = store.denrees.get(id); return choisirIcone(d.nom, (f) => fixerIcone(id, f)); }
+        const t = e.target.closest('[data-den]'); if (t) editDenree(t.dataset.den);
+      };
+      $('#ca-filtre').onclick = (e) => { if (e.target.closest('[data-doute]')) { ui.catDoute = !ui.catDoute; VIEWS.catalogue.update(); } };
     },
     update() {
       const q = norm(ui.catQ);
-      const ds = [...store.denrees.entries()].map(([id, d]) => ({ id, ...d })).filter((d) => !q || norm(d.nom).includes(q)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+      const nDoute = [...store.denrees.values()].filter((d) => d.iconeDoute).length;
+      if (!nDoute) ui.catDoute = false;
+      setHTML($('#ca-filtre'), nDoute ? `<button class="chip ${ui.catDoute ? 'on' : ''}" data-doute>❓ Icônes à choisir (${nDoute})</button>` : '');
+      const ds = [...store.denrees.entries()].map(([id, d]) => ({ id, ...d })).filter((d) => (!q || norm(d.nom).includes(q)) && (!ui.catDoute || d.iconeDoute)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
       if (!ds.length) { setHTML($('#ca-list'), '<div class="empty">Aucune denrée. Elles se créent toutes seules à la première entrée de stock.</div>'); return; }
       let html = '';
       for (const c of [...CATEGORIES, { id: null, nom: 'Sans catégorie' }]) {
@@ -325,7 +357,7 @@ const VIEWS = {
         html += `<div class="group-title">${c.nom}</div><div class="list">${sub.map((d) => {
           const lots = store.lotsDe(d.id).filter((l) => l.qte > 0);
           const tot = lots.length ? fmtQte(agreger(d, lots).total, store.uniteDe(d)) : '—';
-          return `<button class="item" data-den="${d.id}"><span class="e">${emo(d)}</span><span class="t"><b>${esc(d.nom)}</b><small>${cat2(d.cat2)?.nom || ''} · ${d.mode === 'unite' ? `à l'unité (${d.poidsUnitaire || '?'} g)` : 'au contenant'}</small></span><span class="r">${tot}</span></button>`;
+          return `<button class="item" data-den="${d.id}"><span class="e" ${d.iconeDoute ? `data-ico-den="${d.id}"` : ''}>${emo(d)}</span><span class="t"><b>${esc(d.nom)}</b><small>${cat2(d.cat2)?.nom || ''} · ${d.mode === 'unite' ? `à l'unité (${d.poidsUnitaire || '?'} g)` : 'au contenant'}</small></span><span class="r">${tot}</span></button>`;
         }).join('')}</div>`;
       }
       setHTML($('#ca-list'), html);
@@ -519,7 +551,7 @@ function openStock(id) {
       const vus = new Set();
       const chipsU = chips.reverse().filter(([q]) => q > 0 && q <= a.total + 1e-6 && !vus.has(q) && vus.add(q)).reverse();
       if (!setHTML(s.el, `
-        <div class="sheet-head"><span class="e">${emo(d)}</span><div><h2>${esc(d.nom)}</h2><small>${chemin(d.cat2)}</small></div><button class="icon" data-edit title="Modifier la denrée">✎</button></div>
+        <div class="sheet-head"><button class="e ico-btn" data-chico title="Changer l'icône">${emo(d)}</button><div><h2>${esc(d.nom)}</h2><small>${chemin(d.cat2)}${d.iconeDoute ? ' · <b style="color:var(--warn)">icône à choisir</b>' : ''}</small></div><button class="icon" data-edit title="Modifier la denrée">✎</button></div>
         <div class="card"><div class="big-total">${a.total || !a.entames ? fmtQte(a.total, u) : 'Entamé'}${a.total && a.entames ? ` <small style="font-size:15px;font-weight:600">+ ${a.entames} entamé${a.entames > 1 ? 's' : ''}</small>` : ''}</div>
           <small style="color:var(--mute)">${a.total ? (u === 'u' ? `${lots.filter((l) => !l.entame).length} lot${lots.length > 1 ? 's' : ''}` : `${a.nbContenants - a.entames} contenant${a.nbContenants - a.entames > 1 ? 's' : ''}${a.jauge < 1 ? ` · entamé à ${Math.round(a.jauge * 100)} %` : ''}`) : a.entames ? 'Quantité inconnue : à sortir du stock une fois terminé' : 'Épuisé'}</small></div>
         ${a.total || a.entames ? `<div class="card"><h4>Retirer du stock</h4>
@@ -541,6 +573,7 @@ function openStock(id) {
       s.el.querySelector('[data-seuil]').onclick = () => editDenree(id);
       const bp = s.el.querySelector('[data-perte]'); if (bp) bp.onclick = () => perteSheet(id);
       s.el.querySelector('[data-edit]').onclick = () => editDenree(id);
+      s.el.querySelector('[data-chico]').onclick = () => choisirIcone(d.nom, (f) => fixerIcone(id, f));
       s.el.querySelector('[data-fix]').onclick = () => corrigerSheet(id);
       s.el.querySelectorAll('[data-out]').forEach((b) => { b.onclick = () => doSortie(id, parseFloat(b.dataset.out)); });
       s.el.querySelector('[data-fini]')?.addEventListener('click', () => {
@@ -746,8 +779,8 @@ function editDenree(id) {
       s.el.querySelectorAll('[data-lieu]').forEach((b) => { b.onclick = () => { keep(); f.lieu = b.dataset.lieu; draw(); }; });
       $('#f-cat').onchange = () => { keep(); draw(); };
       s.el.querySelectorAll('[data-delean]').forEach((b) => { b.onclick = () => { store.delEan(b.dataset.delean); setTimeout(draw, 50); }; });
-      s.el.querySelector('[data-ico]').onclick = () => { keep(); choisirIcone(f.nom, (ic) => { f.icone = ic; f.iconeAuto = false; draw(); }); };
-      s.el.querySelector('[data-icoauto]')?.addEventListener('click', () => { keep(); delete f.icone; f.iconeAuto = true; draw(); });
+      s.el.querySelector('[data-ico]').onclick = () => { keep(); choisirIcone(f.nom, (ic) => { f.icone = ic; f.iconeAuto = false; delete f.iconeDoute; draw(); }); };
+      s.el.querySelector('[data-icoauto]')?.addEventListener('click', () => { keep(); delete f.icone; delete f.iconeDoute; f.iconeAuto = true; draw(); });
       s.el.querySelector('[data-n]')?.addEventListener('click', () => s.close());
       s.el.querySelector('[data-del]')?.addEventListener('click', async () => {
         if (await askConfirm(`Supprimer « ${f.nom} » du catalogue${aDuStock ? ' ainsi que son stock' : ''} ? L'historique est conservé.`, 'Supprimer', true)) { store.deleteDenree(id); s.close(); }
@@ -1157,6 +1190,7 @@ function valider() {
   // les denrées achetées sont cochées dans la liste de courses
   const ids = new Set(draft.lignes.map((l) => l.denreeId).filter(Boolean));
   const coches = store.cocherCourses(ids);
+  notifierEntree(draft);
   draft = { lignes: [] };
   closeEntree(false, true);
   toast(`Entrée enregistrée : ${n} article${n > 1 ? 's' : ''}${coches ? ` · ${coches} coché${coches > 1 ? 's' : ''} dans la liste` : ''}`);
@@ -1315,11 +1349,18 @@ function associer(art, candidats) {
   return t ? { type: t.type, id: t.id } : null;
 }
 
+// Icône d'une nouvelle denrée de ticket : « ? » si le choix est douteux
+function picDoute(nom, c2) {
+  if (!iconesPretes()) return emojiFor(nom, c2);
+  const r = evaluerIcone(nom, cat2(c2)?.parent.id);
+  return r.doute || !r.f ? ICO_DOUTE : img(r.f);
+}
+
 function nomCible(c) {
   if (!c) return null;
   if (c.type === 'denree') { const d = store.denrees.get(c.id); return d ? { nom: d.nom, emoji: emo(d) } : null; }
-  if (c.type === 'ref') { const e = refAt(c.id); return { nom: e[1], emoji: picNom(e[1], e[2], e[3]), nouvelle: true }; }
-  if (c.type === 'nouvelle') return { nom: c.nouvelle.nom, emoji: picNom(c.nouvelle.nom, c.nouvelle.cat2, c.nouvelle.icone), nouvelle: true };
+  if (c.type === 'ref') { const e = refAt(c.id); return { nom: e[1], emoji: picDoute(e[1], e[2]), nouvelle: true }; }
+  if (c.type === 'nouvelle') return { nom: c.nouvelle.nom, emoji: picDoute(c.nouvelle.nom, c.nouvelle.cat2), nouvelle: true };
   return null;
 }
 
@@ -1345,7 +1386,7 @@ function revueTicket(res) {
           return `<div class="tk-card ${!a.cible ? 'todo' : a.on ? '' : 'off'}">
             <button class="ck2 ${a.on && a.cible ? 'on' : ''}" data-tog="${i}" aria-label="Inclure">${a.on && a.cible ? '✓' : ''}</button>
             <button class="tk-main" data-edit="${i}">
-              <span class="tk-top"><span class="tk-e">${c ? c.emoji : '❓'}</span><b>${c ? esc(c.nom) : 'À identifier'}</b>${c?.nouvelle ? '<span class="tag">nouvelle</span>' : ''}</span>
+              <span class="tk-top"><span class="tk-e">${a.iconeChoisie ? img(a.iconeChoisie) : c ? c.emoji : '❓'}</span><b>${c ? esc(c.nom) : 'À identifier'}</b>${c?.nouvelle ? '<span class="tag">nouvelle</span>' : ''}</span>
               ${c2 ? `<span class="tk-cat">${chemin(c2)}</span>` : ''}
               ${prev ? `<span class="tk-q">${resumeLigne(prev).split(' · ').slice(0, -1 - (prev.prix ? 1 : 0)).join(' · ') || resumeLigne(prev)}</span>` : ''}
               <code>${esc(a.libelle)}</code>
@@ -1406,6 +1447,8 @@ function ticketLigneSheet(a, apres) {
           <p class="hint" id="tl-hint" style="margin:-4px 0 10px">${dx ? `✓ Denrée de ton catalogue${dx.cat2 !== f.cat2 && f.cat2 ? ' (sa catégorie sera mise à jour)' : ''}` : f.nom ? 'Nouvelle denrée, ajoutée au catalogue à la validation' : ''}</p>
           <label class="field"><span>Catégorie</span>${catSelect(f.cat2)}</label>
           <button class="link" data-chercher>🔎 Chercher dans le catalogue ou le référentiel</button>
+          <div class="field" style="margin-top:10px"><span>Icône</span><div class="row"><span class="ico-prev" id="tl-ico">${a.iconeChoisie ? img(a.iconeChoisie) : a.cible?.type === 'denree' && store.denrees.get(a.cible.id) ? emo(store.denrees.get(a.cible.id)) : f.nom ? picDoute(f.nom, f.cat2) : ICO_DOUTE}</span>
+            <span class="grow hint" style="margin:0">${a.iconeChoisie ? 'Choisie à la main' : '« ? » = icône à choisir'}</span><button type="button" class="btn" data-tlico>Changer</button></div></div>
         </div>
         <div class="card"><h4>Quantité et prix</h4>
           <div class="row">
@@ -1430,6 +1473,7 @@ function ticketLigneSheet(a, apres) {
         if (modeAvant !== modeApres) { const act = document.activeElement?.id; draw(); if (act) $('#' + act)?.focus(); }
       };
       $('#f-cat').onchange = () => { keep(); draw(); };
+      s.el.querySelector('[data-tlico]').onclick = () => { keep(); choisirIcone(f.nom || a.libelle, (ic) => { a.iconeChoisie = ic; if (a.cible?.type === 'denree') fixerIcone(a.cible.id, ic); draw(); }); };
       s.el.querySelector('[data-chercher]').onclick = () => { keep(); choisirDenree(a.libelle, (cible) => { a.cible = cible; init(); draw(); }, f.nom); };
       s.el.querySelector('[data-ign]').onclick = () => { if (a.on && a.cible) { a.on = false; apres(); } s.close(); };
       s.el.querySelector('[data-y]').onclick = () => {
@@ -1463,7 +1507,8 @@ function ligneDepuisTicket(a) {
   else nouvelle = a.cible.nouvelle;
   if (nouvelle) {
     nouvelle.emoji = emojiFor(nouvelle.nom, nouvelle.cat2);
-    avecIcone(nouvelle);
+    if (a.iconeChoisie) { nouvelle.icone = a.iconeChoisie; nouvelle.iconeAuto = false; delete nouvelle.iconeDoute; }
+    else { delete nouvelle.icone; avecIcone(nouvelle, true, true); }
     if (nouvelle.mode === 'unite') delete nouvelle.unite; else delete nouvelle.poidsUnitaire;
     delete nouvelle.puAuto;
     if (a.unite && nouvelle.mode !== 'unite') nouvelle.unite = a.unite;
@@ -1531,6 +1576,74 @@ function exporter() {
   a.download = `reflex-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// =====================================================================
+// Notifications entre membres du foyer
+// =====================================================================
+function majEtatNotif() {
+  if (!fb.config || store.backend?.mode !== 'firebase') { fb.etatNotif = null; render(); return; }
+  notifs.etatAbonnement().then((e) => { fb.etatNotif = e; render(); }).catch(() => {});
+}
+
+function htmlNotifs() {
+  if (!fb.config) return `<button data-act="relais"><span>🔔</span><span class="t">Configurer les notifications<small>Être prévenu quand l'autre membre du foyer rentre des courses (relais gratuit, voir serveur/README.md)</small></span><span>›</span></button>`;
+  const e = fb.etatNotif;
+  const sw = (on) => `<span class="switch ${on ? 'on' : ''}"></span>`;
+  const info = e === 'refuse' ? 'Bloquées dans les réglages du navigateur : autorise-les pour Reflex'
+    : e === 'impossible' ? (notifs.estIOS() && !notifs.estInstallee() ? 'Sur iPhone, installe d\'abord Reflex sur l\'écran d\'accueil' : 'Non prises en charge par ce navigateur')
+      : 'Une notification arrive quand l\'autre membre valide une entrée de stock';
+  return `<button data-act="notif" ${e === 'impossible' || e === 'refuse' ? 'disabled' : ''}><span>🔔</span><span class="t">Entrées de stock sur ce téléphone<small>${info}</small></span>${sw(e === 'actif')}</button>
+    ${e === 'actif' ? '<button data-act="notiftest"><span>🧪</span><span class="t">M\'envoyer une notification de test</span></button>' : ''}
+    <button data-act="relais"><span>⚙️</span><span class="t">Relais<small>${esc(fb.config.relais)}</small></span><span>›</span></button>`;
+}
+
+async function basculerNotifs() {
+  try {
+    if (fb.etatNotif === 'actif') { await notifs.desactiver(ctxNotif()); toast('Notifications désactivées sur ce téléphone'); }
+    else { await notifs.activer(ctxNotif()); toast('Notifications activées sur ce téléphone'); }
+  } catch (e) { toast(e.message, null, null, 6000); }
+  majEtatNotif();
+}
+
+async function testerNotif() {
+  try {
+    const r = await notifs.envoyer(ctxNotif(), { titre: '🔔 Reflex', corps: 'Les notifications fonctionnent sur ce téléphone.', versMoi: true });
+    toast(r.envoyes ? 'Notification envoyée' : r.aucun ? 'Ce téléphone n\'est pas abonné' : 'Échec : ' + (r.erreurs || []).join(', '), null, null, 5000);
+  } catch (e) { toast('Échec : ' + e.message, null, null, 6000); }
+}
+
+// Après une entrée validée : prévenir les autres téléphones du foyer
+function notifierEntree(d) {
+  if (!fb.config || store.backend?.mode !== 'firebase' || !navigator.onLine) return;
+  const lignes = d.lignes.map((l) => den(l).nom);
+  const n = lignes.length;
+  const prenom = (fbUser?.displayName || fbUser?.email || 'Quelqu\'un').split(/[ @]/)[0];
+  const total = d.lignes.reduce((t, l) => t + (l.prix || 0), 0);
+  const corps = `${prenom} a rentré ${n} article${n > 1 ? 's' : ''}${d.magasin?.enseigne ? ' · ' + d.magasin.enseigne : ''}${total ? ' · ' + fmtPrix(total) : ''}\n${lignes.slice(0, 4).join(', ')}${n > 4 ? '…' : ''}`;
+  notifs.envoyer(ctxNotif(), { titre: '📦 Entrée de stock', corps }).catch((e) => console.warn('Notification', e));
+}
+
+function configRelaisSheet() {
+  openSheet((s) => {
+    s.el.innerHTML = `<div class="sheet-head"><span class="e">🔔</span><div><h2>Relais de notifications</h2><small>Réglage commun à tout le foyer</small></div></div>
+      <div class="card">
+        <label class="field"><span>Adresse du relais Cloudflare</span><input id="rl-url" value="${esc(fb.config?.relais || '')}" placeholder="https://reflex-notifs.xxx.workers.dev" autocomplete="off"></label>
+        <label class="field"><span>Clé publique VAPID</span><input id="rl-cle" value="${esc(fb.config?.vapidPublic || '')}" placeholder="B…" autocomplete="off"></label>
+        <p class="hint">Mise en place pas à pas dans serveur/README.md (offre gratuite de Cloudflare, sans carte bancaire).</p></div>
+      <div class="actions"><button class="btn" data-n>Annuler</button><button class="btn primary" data-y>Tester et enregistrer</button></div>`;
+    s.el.querySelector('[data-n]').onclick = () => s.close();
+    s.el.querySelector('[data-y]').onclick = async () => {
+      const relais = $('#rl-url').value.trim().replace(/\/$/, ''), vapidPublic = $('#rl-cle').value.trim();
+      if (!/^https:\/\//.test(relais) || vapidPublic.length < 80) return toast('Adresse ou clé invalide');
+      try {
+        const r = await notifs.testerRelais(relais);
+        if (!r.configure) return toast('Le relais répond, mais ses variables ne sont pas toutes renseignées', null, null, 6000);
+        await fb.fs.updateDoc(fb.fs.doc(fb.db, 'reflex_foyers', fb.foyer), { notifs: { relais, vapidPublic } });
+        s.close(); toast('Relais enregistré : active maintenant les notifications sur chaque téléphone', null, null, 5000);
+      } catch (e) { toast('Relais injoignable : ' + e.message, null, null, 6000); }
+    };
+  });
 }
 
 // =====================================================================
@@ -1615,7 +1728,15 @@ async function startFirebase() {
             const r = await resoudreFoyer(fs, db, u);
             fb.foyer = r.foyer;
             store.start(store.firebase(fs, db, ['reflex_foyers', r.foyer]));
-            fs.onSnapshot(fs.doc(db, 'reflex_foyers', r.foyer), (d) => { const x = d.data() || {}; fb.membres = (x.membres || []).map((id) => x.noms?.[id] || id); render(); }, () => {});
+            let premier = true;
+            fs.onSnapshot(fs.doc(db, 'reflex_foyers', r.foyer), (d) => {
+              const x = d.data() || {};
+              fb.membres = (x.membres || []).map((id) => x.noms?.[id] || id);
+              fb.config = x.notifs?.relais && x.notifs?.vapidPublic ? x.notifs : null;
+              if (premier && fb.config) notifs.rafraichir(ctxNotif()).then(majEtatNotif);
+              premier = false;
+              majEtatNotif();
+            }, () => {});
             if (r.cree) toast(r.reprises ? `Foyer créé, ${r.reprises} éléments repris` : 'Foyer créé : partage son code depuis Réglages', null, null, 5000);
             proposerMigration();
           } catch (e) {
@@ -1657,6 +1778,7 @@ function migrerCategories() {
 }
 
 function init() {
+  if (location.hash === '#historique') { ui.tab = 'historique'; history.replaceState(history.state, '', location.pathname); }
   $('#tabs').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'fab') return openEntree();

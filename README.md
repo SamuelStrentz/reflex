@@ -2,6 +2,13 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 6
+
+- L'écran Stock s'ouvre sur le filtre **Frigo**.
+- **Notifications** : quand un membre du foyer valide une entrée de stock, les autres téléphones abonnés reçoivent une notification (nombre d'articles, magasin, montant, premiers articles). Web Push standard via un petit relais Cloudflare Workers gratuit : voir `serveur/README.md`. Réglage dans *Réglages → Notifications*.
+- **Icône « ? »** : quand plusieurs icônes différentes conviennent presque autant, ou que la correspondance est faible, une denrée créée depuis un ticket reçoit l'icône « ? » (environ 15 % des denrées du référentiel, nettement moins sur des courses courantes). On la choisit en touchant l'icône (fiche du stock, relecture du ticket) ; le catalogue propose un filtre « Icônes à choisir ».
+- Toute icône peut être changée en touchant l'icône dans la fiche du stock, ce qui ouvre la banque d'icônes.
+
 ## Lot 5
 
 - **Déplacer le stock** : « Tout déplacer » dans la fiche d'une denrée (tous les lots et le lieu par défaut). Changer le lieu par défaut d'une denrée propose aussi de déplacer les lots existants (avant, seul le lieu par défaut changeait, le stock restait à l'ancien emplacement).
@@ -94,6 +101,7 @@ css/app.css           styles (bleu nuit #14204a)
 js/app.js             écrans et interactions
 js/store.js           données : modèle de stock, lots, entrées, Firebase / local
 js/foyer.js           foyer partagé : création, code, adhésion, fusion des stocks
+js/notifs.js          abonnement aux notifications et envoi via le relais
 js/categories.js      arbre des catégories, lieux, émojis, poids moyens par unité
 js/off.js             identification EAN via Open Food Facts
 js/referentiel.js     recherche dans le référentiel de denrées
@@ -104,6 +112,7 @@ data/referentiel.json 1 780 denrées (Ciqual 2025 simplifiée + courantes + non 
 js/vendor/tesseract/  lecteur de tickets hors ligne et données françaises (Apache 2.0)
 sw.js                 cache hors ligne
 boite-a-idees/        idées et lots à venir
+serveur/              relais de notifications (Cloudflare Worker) et sa mise en place
 icones/               banque de pictogrammes (index.json + WebP) et sa licence
 js/icones.js          association automatique denrée → icône, recherche d'icônes
 ```
@@ -122,6 +131,7 @@ js/icones.js          association automatique denrée → icône, recherche d'ic
 | `mouvements` | journal : entrée, sortie, correction, perte avec motif (pour les stats) |
 | `courses` | liste de courses (lien optionnel vers une denrée) |
 | `libelles` | libellé de ticket → denrée, appris au fil des tickets |
+| `abonnements` | téléphones abonnés aux notifications (adresse Web Push, membre, appareil) |
 
 Le code Ciqual stocké sur chaque denrée servira de pivot pour le lien avec Marendon (lot 3).
 

@@ -2,6 +2,14 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 4 : banque d'icônes
+
+- 8 139 pictogrammes (banque créée par Noémie), convertis en WebP 128 px (≈ 31 Mo, téléchargés à la demande puis gardés en cache).
+- Chaque denrée reçoit automatiquement l'icône dont le nom lui correspond le mieux (rayon cohérent avec sa catégorie, surgelés seulement à défaut) ; 94 % du référentiel a une icône dédiée. Les denrées déjà créées sont équipées au premier lancement.
+- Icône modifiable à la main depuis la fiche de la denrée (recherche dans toute la banque), retour possible à l'automatique.
+- Les catégories ont aussi leur icône. À défaut d'icône, l'émoji reste affiché.
+- Bouton retour : les fiches fermées autrement que par « retour » sont retirées de l'historique immédiatement.
+
 ## Lot 3.1
 
 - Plus de « rechargement » visible des feuilles : le contenu n'est redessiné que s'il change, et le clavier ne redimensionne plus la page.
@@ -89,6 +97,8 @@ data/referentiel.json 1 780 denrées (Ciqual 2025 simplifiée + courantes + non 
 js/vendor/tesseract/  lecteur de tickets hors ligne et données françaises (Apache 2.0)
 sw.js                 cache hors ligne
 boite-a-idees/        idées et lots à venir
+icones/               banque de pictogrammes (index.json + WebP) et sa licence
+js/icones.js          association automatique denrée → icône, recherche d'icônes
 ```
 
 ## Modèle de données (Firestore : `reflex_foyers/{code}/…`)

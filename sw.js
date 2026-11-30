@@ -1,8 +1,8 @@
 // Service worker : appli utilisable hors ligne (coquille + Ciqual + SDK Firebase en cache)
-const CACHE = 'reflex-v3.1.0';
+const CACHE = 'reflex-v4.0.0';
 const APP = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/app.js', './js/store.js', './js/categories.js', './js/util.js', './js/off.js', './js/referentiel.js', './js/ticket.js', './js/foyer.js', './js/scanner.js', './js/firebase-config.js',
+  './js/app.js', './js/store.js', './js/categories.js', './js/util.js', './js/off.js', './js/referentiel.js', './js/ticket.js', './js/foyer.js', './js/icones.js', './js/scanner.js', './js/firebase-config.js',
   './js/vendor/zxing.min.js', './data/referentiel.json',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable.png',
 ];
@@ -26,8 +26,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== location.origin) return; // Open Food Facts, Firestore… : réseau direct
-  // Bibliothèques (lecteur de tickets ≈ 9 Mo) : cache d'abord, téléchargées une seule fois
-  if (url.pathname.includes('/js/vendor/')) {
+  // Bibliothèques (lecteur de tickets ≈ 9 Mo) et pictogrammes : cache d'abord, téléchargés une seule fois
+  if (url.pathname.includes('/js/vendor/') || url.pathname.includes('/icones/')) {
     e.respondWith(caches.match(e.request).then((r) => r || fetch(e.request).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
       return res;

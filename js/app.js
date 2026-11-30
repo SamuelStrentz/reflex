@@ -3,12 +3,13 @@ import { CATEGORIES, LIEUX, cat1, cat2, lieu, defaultsFor, emojiFor, poidsUnitai
 import { $, $$, esc, fmtQte, fmtPrix, fmtDate, joursAvant, parseNum, num, vibrate } from './util.js';
 import { lookupOFF } from './off.js';
 import { loadRef, searchRef, refAt, refByCode, refData } from './referentiel.js';
+import { loadIcones, iconesPretes, trouverIcone, iconeCategorie, urlIcone, chercherIcones } from './icones.js';
 import { lireTicket, interpreterTicket, preparerCandidats, trouverDenree } from './ticket.js';
 import { scanner } from './scanner.js';
 import { firebaseConfig } from './firebase-config.js';
 import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
 
-const VERSION = '3.1.0';
+const VERSION = '4.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
@@ -55,7 +56,19 @@ function renderView() {
 }
 
 const den = (lg) => (lg.denreeId ? store.denrees.get(lg.denreeId) : lg.nouvelleDenree) || { nom: '?', mode: 'poids' };
-const emo = (d) => d.emoji || emojiFor(d.nom, d.cat2);
+// Pictogrammes : icône de la banque si disponible, sinon émoji
+const img = (f) => `<img class="ico" src="${urlIcone(f)}" alt="" loading="lazy" decoding="async">`;
+const autoIcone = (nom, c2) => (iconesPretes() && nom ? trouverIcone(nom, cat2(c2)?.parent.id) : null);
+const iconeDe = (d) => (d.icone && d.icone !== '-' ? d.icone : d.icone === undefined ? autoIcone(d.nom, d.cat2) : null);
+const emo = (d) => { const f = iconeDe(d); return f ? img(f) : (d.emoji || emojiFor(d.nom, d.cat2)); };
+const picNom = (nom, c2, f) => { const x = f || autoIcone(nom, c2); return x ? img(x) : emojiFor(nom, c2); };
+const picCat = (id, fam, emoji) => { const f = iconesPretes() && id ? iconeCategorie(id, fam) : null; return f ? img(f) : emoji; };
+const emoLigne = (l) => { const d = store.denrees.get(l.denreeId); return d ? emo(d) : picNom(l.nom, l.cat2); };
+// Fixe l'icône automatique d'une denrée (à la création ou au renommage)
+function avecIcone(d, forcer) {
+  if ((d.icone === undefined || forcer) && iconesPretes()) { d.icone = autoIcone(d.nom, d.cat2) || '-'; d.iconeAuto = true; }
+  return d;
+}
 const chemin = (c2) => { const s = cat2(c2); return s ? `${s.parent.nom} › ${s.nom}` : 'Sans catégorie'; };
 
 function syncPill() {
@@ -108,7 +121,7 @@ const VIEWS = {
       for (const c of [...CATEGORIES, { id: null, nom: 'Sans catégorie', emoji: '📦' }]) {
         const sub = items.filter((s) => (cat2(s.denree.cat2)?.parent.id ?? null) === c.id);
         if (!sub.length) continue;
-        html += `<div class="section"><h3>${c.emoji} ${c.nom}</h3><div class="grid">${sub.map(tileStock).join('')}</div></div>`;
+        html += `<div class="section"><h3>${picCat(c.id, c.id, c.emoji)} ${c.nom}</h3><div class="grid">${sub.map(tileStock).join('')}</div></div>`;
       }
       setHTML($('#stock-list'), html);
     },
@@ -146,7 +159,7 @@ const VIEWS = {
           <button data-hist="${e.id}"><div class="d"><b>${cap(fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</b>
           <small>${fmtDate(e.date, { hour: '2-digit', minute: '2-digit' })} · ${e.lignes.length} article${e.lignes.length > 1 ? 's' : ''}${e.magasin?.enseigne ? ` · ${esc(e.magasin.enseigne)}${e.magasin.ville ? ' ' + esc(e.magasin.ville) : ''}` : ''}</small></div>
           <span class="tot">${e.total ? fmtPrix(e.total) : ''}</span><span class="chev">›</span></button>
-          <div class="lines">${e.lignes.map((l) => `<div class="hl"><span class="e">${l.emoji || emojiFor(l.nom, l.cat2)}</span>
+          <div class="lines">${e.lignes.map((l) => `<div class="hl"><span class="e">${emoLigne(l)}</span>
             <span class="t">${esc(store.denrees.get(l.denreeId)?.nom || l.nom)}<small>${qteLigne(l)} · ${lieu(l.lieu).court}${l.dlc ? ' · DLC ' + fmtDate(l.dlc) : ''}</small></span>
             <span>${l.prix ? fmtPrix(l.prix) : ''}</span></div>`).join('')}
             <div class="hl"><span class="t"></span><button class="link" data-annuler="${e.id}">Annuler cette entrée</button></div></div></div>`;
@@ -246,7 +259,7 @@ const VIEWS = {
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 3<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract</small></span></div></div>`);
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 4<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
     },
   },
 
@@ -310,27 +323,41 @@ function setHTML(el, html) {
   return true;
 }
 // Bouton retour Android : chaque couche ouverte par l'utilisateur (entrée de stock, niveau de catégorie,
-// recherche, feuille, scanner) pousse sa propre entrée d'historique, au moment du geste.
-// « Retour » dépile une entrée et ferme la couche correspondante. Une couche fermée autrement laisse une
-// entrée « morte », sautée automatiquement au retour suivant (jamais de pushState hors geste : Chrome les ignore).
+// recherche, feuille, scanner) pousse sa propre entrée d'historique, au moment du geste. « Retour » ferme la couche
+// du dessus. Une couche fermée autrement (bouton, languette, validation) est retirée de l'historique aussitôt.
 const hist = [];
+const enAttente = [];   // couches ouvertes pendant un retour programmé : poussées une fois celui-ci terminé
+let retoursProgrammes = 0, nettoyagePrevu = false;
+function pousser(h) { hist.push(h); history.pushState({ reflex: hist.length }, ''); }
 function pushLayer(close) {
   const h = { close, alive: true };
-  hist.push(h);
-  history.pushState({ reflex: hist.length }, '');
+  if (retoursProgrammes) enAttente.push(h); else pousser(h);
   return h;
 }
-const killLayer = (h) => { if (h) h.alive = false; };
+// Retire du sommet de l'historique les entrées des couches déjà fermées
+function nettoyer() {
+  nettoyagePrevu = false;
+  if (retoursProgrammes) { nettoyagePrevu = true; return; }
+  let n = 0;
+  while (n < hist.length && !hist[hist.length - 1 - n].alive) n++;
+  if (n) { hist.splice(-n); retoursProgrammes++; history.go(-n); return; }
+  enAttente.splice(0).forEach(pousser);
+}
+function killLayer(h) {
+  if (!h || !h.alive) return;
+  h.alive = false;
+  const i = enAttente.indexOf(h);
+  if (i >= 0) { enAttente.splice(i, 1); return; }
+  if (!nettoyagePrevu) { nettoyagePrevu = true; queueMicrotask(nettoyer); }
+}
 window.addEventListener('popstate', (e) => {
+  if (retoursProgrammes) { retoursProgrammes--; if (!retoursProgrammes) nettoyer(); return; }
   const d = e.state?.reflex || 0;
   if (d > hist.length) return;
-  let fait = false;
-  while (hist.length > d) {
-    const h = hist.pop();
-    if (h.alive) { h.alive = false; h.close(); fait = true; }
-  }
-  // une entrée morte a été dépilée sans effet visible : on continue jusqu'à une couche vivante
-  if (!fait && hist.length > 0) history.back();
+  // on détache d'abord les couches dépilées : leur fermeture peut en ouvrir d'autres (confirmation)
+  const fermees = hist.splice(d).reverse();
+  for (const h of fermees) if (h.alive) { h.alive = false; h.close(); }
+  nettoyer();
 });
 
 // Feuille : glisser la languette vers le bas, la toucher, toucher à côté ou faire « retour » la ferme complètement
@@ -595,9 +622,12 @@ function editDenree(id) {
   openSheet((s) => {
     const draw = () => {
       const eans = id ? [...store.eans.entries()].filter(([, m]) => m.denreeId === id) : [];
-      s.el.innerHTML = `<div class="sheet-head"><span class="e">${emojiFor(f.nom, f.cat2)}</span><div><h2>${ex ? 'Modifier la denrée' : 'Nouvelle denrée'}</h2><small>${f.cat2 ? chemin(f.cat2) : ''}</small></div></div>
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">${f.iconeAuto !== false && (f.icone === undefined || f.iconeAuto) ? picNom(f.nom, f.cat2) : emo(f)}</span><div><h2>${ex ? 'Modifier la denrée' : 'Nouvelle denrée'}</h2><small>${f.cat2 ? chemin(f.cat2) : ''}</small></div></div>
         <div class="card">
           <label class="field"><span>Nom</span><input id="f-nom" value="${esc(f.nom)}" placeholder="ex. Spaghetti"></label>
+          <div class="field"><span>Icône</span><div class="row"><span class="ico-prev">${f.iconeAuto === false ? emo(f) : picNom(f.nom, f.cat2)}</span>
+            <span class="grow hint" style="margin:0">${f.iconeAuto === false ? 'Choisie à la main' : 'Automatique (selon le nom)'}</span>
+            ${f.iconeAuto === false ? '<button type="button" class="link" data-icoauto>Auto</button>' : ''}<button type="button" class="btn" data-ico>Changer</button></div></div>
           <label class="field"><span>Catégorie</span>${catSelect(f.cat2)}</label>
           <div class="field"><span>Saisie</span><div class="seg" id="f-mode"><button type="button" data-m="poids" class="${f.mode === 'poids' ? 'on' : ''}" ${aDuStock ? 'disabled' : ''}>Au contenant</button><button type="button" data-m="unite" class="${f.mode === 'unite' ? 'on' : ''}" ${aDuStock ? 'disabled' : ''}>À l'unité</button></div>
           ${aDuStock ? '<p class="hint">Le mode de saisie se change quand la denrée n\'est plus en stock.</p>' : ''}</div>
@@ -626,6 +656,8 @@ function editDenree(id) {
       s.el.querySelectorAll('[data-lieu]').forEach((b) => { b.onclick = () => { keep(); f.lieu = b.dataset.lieu; draw(); }; });
       $('#f-cat').onchange = () => { keep(); draw(); };
       s.el.querySelectorAll('[data-delean]').forEach((b) => { b.onclick = () => { store.delEan(b.dataset.delean); setTimeout(draw, 50); }; });
+      s.el.querySelector('[data-ico]').onclick = () => { keep(); choisirIcone(f.nom, (ic) => { f.icone = ic; f.iconeAuto = false; draw(); }); };
+      s.el.querySelector('[data-icoauto]')?.addEventListener('click', () => { keep(); delete f.icone; f.iconeAuto = true; draw(); });
       s.el.querySelector('[data-n]')?.addEventListener('click', () => s.close());
       s.el.querySelector('[data-del]')?.addEventListener('click', async () => {
         if (await askConfirm(`Supprimer « ${f.nom} » du catalogue${aDuStock ? ' ainsi que son stock' : ''} ? L'historique est conservé.`, 'Supprimer', true)) { store.deleteDenree(id); s.close(); }
@@ -639,6 +671,7 @@ function editDenree(id) {
         const doublon = [...store.denrees.entries()].find(([did, d]) => did !== id && norm(d.nom) === norm(f.nom));
         if (doublon) return toast('Une denrée porte déjà ce nom');
         const data = { ...f, emoji: emojiFor(f.nom, f.cat2), lieu: f.lieu || defaultsFor(f.cat2).lieu };
+        if (data.iconeAuto !== false) avecIcone(data, true);
         if (!(data.seuil > 0)) delete data.seuil;
         if (data.mode === 'unite') delete data.unite; else delete data.poidsUnitaire;
         store.saveDenree(id, data);
@@ -647,6 +680,22 @@ function editDenree(id) {
     };
     draw();
   });
+}
+
+// Choix manuel d'une icône dans la banque
+function choisirIcone(nomInit, cb) {
+  loadIcones().then(() => openSheet((s) => {
+    s.el.innerHTML = `<div class="sheet-head"><span class="e">🎨</span><div><h2>Choisir une icône</h2><small>Plus de 8 000 pictogrammes</small></div></div>
+      <div class="field"><input id="ic-q" value="${esc(nomInit || '')}" placeholder="ex. terrine, lessive, pomme…" autocomplete="off"></div><div class="ico-grid" id="ic-list"></div>`;
+    const draw = () => {
+      const r = chercherIcones($('#ic-q').value, 90);
+      $('#ic-list').innerHTML = r.length ? r.map((x) => `<button type="button" data-f="${esc(x.f)}" title="${esc(x.nom)}">${img(x.f)}<span>${esc(x.nom)}</span></button>`).join('')
+        : '<p class="hint">Aucune icône ne correspond. Essaie un mot plus simple.</p>';
+    };
+    $('#ic-q').oninput = draw;
+    $('#ic-list').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { s.close(); cb(b.dataset.f); } };
+    draw();
+  })).catch(() => toast('Banque d\'icônes indisponible hors ligne'));
 }
 
 // =====================================================================
@@ -712,10 +761,10 @@ function renderPicker() {
 
   let html = '';
   if (pk.q) html = pickerSearch(pk.q);
-  else if (!c1) html = `<div class="grid big">${CATEGORIES.map((c) => `<button class="tile cat" data-c1="${c.id}"><div class="jar"><span class="emo">${c.emoji}</span></div><div class="nm">${c.nom}</div></button>`).join('')}</div>`;
+  else if (!c1) html = `<div class="grid big">${CATEGORIES.map((c) => `<button class="tile cat" data-c1="${c.id}"><div class="jar"><span class="emo">${picCat(c.id, c.id, c.emoji)}</span></div><div class="nm">${c.nom}</div></button>`).join('')}</div>`;
   else if (!c2) html = `<div class="grid big">${cat1(c1).sous.map((s) => {
     const n = [...store.denrees.values()].filter((d) => d.cat2 === s.id).length;
-    return `<button class="tile cat" data-c2="${s.id}"><div class="jar"><span class="emo">${s.emoji}</span></div><div><div class="nm">${s.nom}</div>${n ? `<div class="qt">${n} denrée${n > 1 ? 's' : ''}</div>` : ''}</div></button>`;
+    return `<button class="tile cat" data-c2="${s.id}"><div class="jar"><span class="emo">${picCat(s.id, c1, s.emoji)}</span></div><div><div class="nm">${s.nom}</div>${n ? `<div class="qt">${n} denrée${n > 1 ? 's' : ''}</div>` : ''}</div></button>`;
   }).join('')}</div>`;
   else {
     const ds = [...store.denrees.entries()].filter(([, d]) => d.cat2 === c2).sort((a, b) => a[1].nom.localeCompare(b[1].nom, 'fr'));
@@ -755,7 +804,7 @@ function pickerSearch(q) {
   let html = '';
   if (ds.length) html += `<div class="group-title">Mon catalogue</div><div class="list">${ds.map(([id, d]) => `<button class="item" data-den="${id}"><span class="e">${emo(d)}</span><span class="t"><b>${esc(d.nom)}</b><small>${chemin(d.cat2)}</small></span></button>`).join('')}</div>`;
   html += `<div class="group-title">Nouvelle denrée</div><div class="list"><button class="item" data-free="${esc(q)}"><span class="e">＋</span><span class="t"><b>Créer « ${esc(q)} »</b><small>Tu choisiras la catégorie</small></span></button>
-    ${cq.map(([i, e]) => `<button class="item" data-ref="${i}"><span class="e">${emojiFor(e[1], e[2])}</span><span class="t"><b>${esc(e[1])}</b><small>${chemin(e[2])}</small></span></button>`).join('')}</div>`;
+    ${cq.map(([i, e]) => `<button class="item" data-ref="${i}"><span class="e">${picNom(e[1], e[2], e[3])}</span><span class="t"><b>${esc(e[1])}</b><small>${chemin(e[2])}</small></span></button>`).join('')}</div>`;
   return html;
 }
 
@@ -778,7 +827,7 @@ function bindEntree() {
     else if (t.dataset.free !== undefined) ligneSheet({ nouvelle: makeNouvelle({ nom: cap(t.dataset.free), cat2: pk.path[1] || '' }), ...pendingOpts() });
     else if (t.dataset.ref) {
       const e2 = refAt(+t.dataset.ref);
-      if (e2) ligneSheet({ nouvelle: makeNouvelle({ nom: e2[1], cat2: e2[2], ciqual: e2[0] }), ...pendingOpts() });
+      if (e2) ligneSheet({ nouvelle: makeNouvelle({ nom: e2[1], cat2: e2[2], ciqual: e2[0], icone: e2[3] }), ...pendingOpts() });
     }
   };
   $('#panier-bar').onclick = () => panierSheet();
@@ -791,12 +840,12 @@ function bindEntree() {
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const pendingOpts = () => (pk.pendingEan ? { ean: pk.pendingEan, eanNom: pk.pendingNom, fromScan: true } : {});
 
-function makeNouvelle({ nom, cat2: c2, ciqual, contenance, unite, nb, fromScan }) {
+function makeNouvelle({ nom, cat2: c2, ciqual, contenance, unite, nb, fromScan, icone }) {
   const df = defaultsFor(c2);
   let mode = df.mode;
   if (fromScan) mode = nb ? 'unite' : (contenance ? 'poids' : df.mode);
   return {
-    nom, cat2: c2 || '', ciqual: ciqual || undefined, mode, unite: unite || df.unite,
+    nom, cat2: c2 || '', ciqual: ciqual || undefined, icone: icone || undefined, iconeAuto: icone ? true : undefined, mode, unite: unite || df.unite,
     poidsUnitaire: nb && contenance ? contenance : poidsUnitaireFor(nom, c2),
     puAuto: !(nb && contenance),
   };
@@ -811,9 +860,9 @@ function nouvelleDansCat(c2) {
         const noms = new Set([...store.denrees.values()].map((d) => norm(d.nom)));
         const list = searchRef(q, { cat2: c2, limit: 80 }).filter(([, e]) => !noms.has(norm(e[1])));
         s.el.querySelector('#nc-list').innerHTML = (q ? `<button class="item" data-free><span class="e">＋</span><span class="t"><b>Créer « ${esc(q)} »</b></span></button>` : '')
-          + list.map(([i, e]) => `<button class="item" data-ref="${i}"><span class="e">${emojiFor(e[1], e[2])}</span><span class="t"><b>${esc(e[1])}</b></span></button>`).join('');
+          + list.map(([i, e]) => `<button class="item" data-ref="${i}"><span class="e">${picNom(e[1], e[2], e[3])}</span><span class="t"><b>${esc(e[1])}</b></span></button>`).join('');
       };
-      s.el.innerHTML = `<div class="sheet-head"><span class="e">${cat2(c2).emoji}</span><div><h2>Nouvelle denrée</h2><small>${chemin(c2)}</small></div></div>
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">${picCat(c2, cat2(c2).parent.id, cat2(c2).emoji)}</span><div><h2>Nouvelle denrée</h2><small>${chemin(c2)}</small></div></div>
         <div class="field"><input id="nc-q" placeholder="Nom de la denrée (ex. carottes)" autocomplete="off"></div><div class="list" id="nc-list"></div>`;
       const inp = s.el.querySelector('#nc-q');
       inp.oninput = () => draw(inp.value.trim());
@@ -821,7 +870,7 @@ function nouvelleDansCat(c2) {
         const b = e.target.closest('button'); if (!b) return;
         let nv;
         if (b.dataset.free !== undefined) nv = makeNouvelle({ nom: cap(inp.value.trim()), cat2: c2 });
-        else { const x = refAt(+b.dataset.ref); nv = makeNouvelle({ nom: x[1], cat2: x[2], ciqual: x[0] }); }
+        else { const x = refAt(+b.dataset.ref); nv = makeNouvelle({ nom: x[1], cat2: x[2], ciqual: x[0], icone: x[3] }); }
         s.close();
         setTimeout(() => ligneSheet({ nouvelle: nv, ...opts }), 30);
       };
@@ -872,7 +921,7 @@ function ligneSheet(opts) {
       const pu = d.mode === 'unite' ? (d.poidsUnitaire || poidsUnitaireFor(d.nom, d.cat2)) : 0;
 
       s.el.innerHTML = `
-        <div class="sheet-head"><span class="e">${emojiFor(d.nom, d.cat2)}</span><div><h2>${nv ? (d.nom ? esc(d.nom) : 'Nouvelle denrée') : esc(d.nom)}</h2>
+        <div class="sheet-head"><span class="e">${nv ? picNom(d.nom, d.cat2, d.icone) : emo(d)}</span><div><h2>${nv ? (d.nom ? esc(d.nom) : 'Nouvelle denrée') : esc(d.nom)}</h2>
           <small>${nv ? 'Nouvelle denrée · ' : ''}${d.cat2 ? chemin(d.cat2) : ''}${f.eanNom ? `<br>📷 ${esc(f.eanNom)}` : (f.ean ? `<br>📷 ${f.ean}` : '')}</small></div></div>
         ${opts.info ? `<div class="banner" style="margin:0 0 10px">${esc(opts.info)}</div>` : ''}
         ${sugg.length ? `<div class="card"><h4>Déjà dans ton catalogue ?</h4><div class="wrap">${sugg.map((id) => { const x = store.denrees.get(id); return `<button class="chip" data-sugg="${id}">${emo(x)} ${esc(x.nom)}</button>`; }).join('')}</div></div>` : ''}
@@ -938,6 +987,7 @@ function ligneSheet(opts) {
           if (meme) { f.denreeId = meme[0]; f.nouvelleDenree = null; }
           else {
             dd.emoji = emojiFor(dd.nom, dd.cat2);
+            if (!dd.icone || dd.iconeAuto) { delete dd.icone; avecIcone(dd); }
             if (dd.mode === 'unite') { delete dd.unite; if (!(dd.poidsUnitaire > 0)) dd.poidsUnitaire = poidsUnitaireFor(dd.nom, dd.cat2); } else delete dd.poidsUnitaire;
             delete dd.puAuto;
           }
@@ -991,7 +1041,7 @@ function panierSheet() {
       if (!draft.lignes.length) { s.close(); return; }
       const tot = draft.lignes.reduce((a, l) => a + (l.prix || 0), 0);
       if (!setHTML(s.el, `<div class="sheet-head"><span class="e">🧺</span><div><h2>Panier (${draft.lignes.length})</h2><small>${tot ? 'Total saisi : ' + fmtPrix(tot) : 'Aucun prix saisi'}</small></div></div>
-        <div class="list">${draft.lignes.map((l, i) => { const d = den(l); return `<div class="item"><span class="e">${emojiFor(d.nom, d.cat2)}</span><button class="t" data-edit="${i}" style="text-align:left"><b>${esc(d.nom)}${l.nouvelleDenree && !l.denreeId ? ' <small>(nouvelle)</small>' : ''}</b><small>${resumeLigne(l)}${l.dlc ? ' · DLC ' + fmtDate(l.dlc) : ''}</small></button><button class="x" data-rm="${i}">✕</button></div>`; }).join('')}</div>
+        <div class="list">${draft.lignes.map((l, i) => { const d = den(l); return ` <div class="item"><span class="e">${l.denreeId ? emo(d) : picNom(d.nom, d.cat2, d.icone)}</span><button class="t" data-edit="${i}" style="text-align:left"><b>${esc(d.nom)}${l.nouvelleDenree && !l.denreeId ? ' <small>(nouvelle)</small>' : ''}</b><small>${resumeLigne(l)}${l.dlc ? ' · DLC ' + fmtDate(l.dlc) : ''}</small></button><button class="x" data-rm="${i}">✕</button></div>`; }).join('')}</div>
         <div class="actions"><button class="btn danger" data-clear>Tout vider</button><button class="btn primary" data-ok>Continuer</button></div>`)) return;
       s.el.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => ligneSheet({ editIndex: +b.dataset.edit }); });
       s.el.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => { draft.lignes.splice(+b.dataset.rm, 1); saveDraft(); renderPicker(); draw(); }; });
@@ -1075,7 +1125,7 @@ async function scanFlow() {
 const attendre = (cond, max = 3000) => new Promise((ok) => { const t0 = Date.now(); const f = () => (cond() || Date.now() - t0 > max ? ok() : setTimeout(f, 50)); f(); });
 
 function finaliserNouvelle(n) {
-  const d = { ...n, emoji: emojiFor(n.nom, n.cat2), lieu: n.lieu || defaultsFor(n.cat2).lieu, creeLe: new Date().toISOString() };
+  const d = avecIcone({ ...n, emoji: emojiFor(n.nom, n.cat2), lieu: n.lieu || defaultsFor(n.cat2).lieu, creeLe: new Date().toISOString() });
   if (d.mode === 'unite') { delete d.unite; if (!(d.poidsUnitaire > 0)) d.poidsUnitaire = poidsUnitaireFor(d.nom, d.cat2); } else delete d.poidsUnitaire;
   delete d.puAuto;
   if (!d.ciqual) delete d.ciqual;
@@ -1115,7 +1165,7 @@ function ficheEanSheet(code, { horsLigne } = {}) {
         let denreeId;
         if (f.cible.type === 'denree') denreeId = f.cible.id;
         else {
-          const n = f.cible.type === 'ref' ? (() => { const e = refAt(f.cible.id); return makeNouvelle({ nom: e[1], cat2: e[2], ciqual: e[0] }); })() : f.cible.nouvelle;
+          const n = f.cible.type === 'ref' ? (() => { const e = refAt(f.cible.id); return makeNouvelle({ nom: e[1], cat2: e[2], ciqual: e[0], icone: e[3] }); })() : f.cible.nouvelle;
           const ex = [...store.denrees.entries()].find(([, d]) => norm(d.nom) === norm(n.nom));
           denreeId = ex ? ex[0] : store.saveDenree(null, finaliserNouvelle(n));
         }
@@ -1173,8 +1223,8 @@ function associer(art, candidats) {
 function nomCible(c) {
   if (!c) return null;
   if (c.type === 'denree') { const d = store.denrees.get(c.id); return d ? { nom: d.nom, emoji: emo(d) } : null; }
-  if (c.type === 'ref') { const e = refAt(c.id); return { nom: e[1], emoji: emojiFor(e[1], e[2]), nouvelle: true }; }
-  if (c.type === 'nouvelle') return { nom: c.nouvelle.nom, emoji: emojiFor(c.nouvelle.nom, c.nouvelle.cat2), nouvelle: true };
+  if (c.type === 'ref') { const e = refAt(c.id); return { nom: e[1], emoji: picNom(e[1], e[2], e[3]), nouvelle: true }; }
+  if (c.type === 'nouvelle') return { nom: c.nouvelle.nom, emoji: picNom(c.nouvelle.nom, c.nouvelle.cat2, c.nouvelle.icone), nouvelle: true };
   return null;
 }
 
@@ -1254,7 +1304,7 @@ function ticketLigneSheet(a, apres) {
       const dx = existante ? existante[1] : null;
       const mode = dx ? dx.mode : defaultsFor(f.cat2).mode;
       const u = mode === 'unite' ? 'u' : (dx?.unite || a.unite || defaultsFor(f.cat2).unite);
-      s.el.innerHTML = `<div class="sheet-head"><span class="e">${emojiFor(f.nom, f.cat2)}</span><div><h2>Corriger la ligne</h2><small style="font-family:ui-monospace,monospace">${esc(a.libelle)}</small></div></div>
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">${picNom(f.nom, f.cat2)}</span><div><h2>Corriger la ligne</h2><small style="font-family:ui-monospace,monospace">${esc(a.libelle)}</small></div></div>
         <div class="card"><h4>Denrée</h4>
           <label class="field"><span>Nom</span><input id="tl-nom" value="${esc(f.nom)}" placeholder="ex. Spaghetti"></label>
           <p class="hint" id="tl-hint" style="margin:-4px 0 10px">${dx ? `✓ Denrée de ton catalogue${dx.cat2 !== f.cat2 && f.cat2 ? ' (sa catégorie sera mise à jour)' : ''}` : f.nom ? 'Nouvelle denrée, ajoutée au catalogue à la validation' : ''}</p>
@@ -1294,7 +1344,7 @@ function ticketLigneSheet(a, apres) {
         const ex = [...store.denrees.entries()].find(([, d]) => norm(d.nom) === norm(f.nom));
         if (ex) {
           a.cible = { type: 'denree', id: ex[0] };
-          if (ex[1].cat2 !== f.cat2) store.saveDenree(ex[0], { ...ex[1], cat2: f.cat2, emoji: emojiFor(ex[1].nom, f.cat2) });
+          if (ex[1].cat2 !== f.cat2) store.saveDenree(ex[0], avecIcone({ ...ex[1], cat2: f.cat2, emoji: emojiFor(ex[1].nom, f.cat2) }, ex[1].iconeAuto !== false));
         } else if (!(a.cible?.type === 'ref' && norm(refAt(a.cible.id)[1]) === norm(f.nom) && refAt(a.cible.id)[2] === f.cat2)) {
           const ref = a.cible?.type === 'ref' ? refAt(a.cible.id) : null;
           a.cible = { type: 'nouvelle', nouvelle: makeNouvelle({ nom: cap(f.nom), cat2: f.cat2, ciqual: ref && norm(ref[1]) === norm(f.nom) ? ref[0] : undefined }) };
@@ -1313,10 +1363,11 @@ const clean0 = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v))
 function ligneDepuisTicket(a) {
   let denreeId = null, nouvelle = null;
   if (a.cible.type === 'denree') denreeId = a.cible.id;
-  else if (a.cible.type === 'ref') { const e = refAt(a.cible.id); nouvelle = makeNouvelle({ nom: e[1], cat2: e[2], ciqual: e[0] }); }
+  else if (a.cible.type === 'ref') { const e = refAt(a.cible.id); nouvelle = makeNouvelle({ nom: e[1], cat2: e[2], ciqual: e[0], icone: e[3] }); }
   else nouvelle = a.cible.nouvelle;
   if (nouvelle) {
     nouvelle.emoji = emojiFor(nouvelle.nom, nouvelle.cat2);
+    avecIcone(nouvelle);
     if (nouvelle.mode === 'unite') delete nouvelle.unite; else delete nouvelle.poidsUnitaire;
     delete nouvelle.puAuto;
     if (a.unite && nouvelle.mode !== 'unite') nouvelle.unite = a.unite;
@@ -1351,7 +1402,7 @@ function choisirDenree(libelle, cb, requete) {
       const rs = q ? searchRef(q, { limit: 20 }).filter(([, e]) => !noms.has(norm(e[1]))) : [];
       s.el.querySelector('#ch-list').innerHTML =
         (ds.length ? `<div class="group-title">Mon catalogue</div><div class="list">${ds.map(([id, d]) => `<button class="item" data-den="${id}"><span class="e">${emo(d)}</span><span class="t"><b>${esc(d.nom)}</b><small>${chemin(d.cat2)}</small></span></button>`).join('')}</div>` : '')
-        + (rs.length ? `<div class="group-title">Référentiel</div><div class="list">${rs.map(([i, e]) => `<button class="item" data-ref="${i}"><span class="e">${emojiFor(e[1], e[2])}</span><span class="t"><b>${esc(e[1])}</b><small>${chemin(e[2])}</small></span></button>`).join('')}</div>` : '')
+        + (rs.length ? `<div class="group-title">Référentiel</div><div class="list">${rs.map(([i, e]) => `<button class="item" data-ref="${i}"><span class="e">${picNom(e[1], e[2], e[3])}</span><span class="t"><b>${esc(e[1])}</b><small>${chemin(e[2])}</small></span></button>`).join('')}</div>` : '')
         + (q ? `<div class="group-title">Créer « ${esc(cap(q))} »</div><div class="card"><label class="field"><span>Catégorie</span>${catSelect(cat)}</label><button class="btn primary block" data-creer>Créer cette denrée</button></div>` : '');
       const cs = s.el.querySelector('#f-cat'); if (cs) cs.onchange = () => { cat = cs.value; };
     };
@@ -1487,6 +1538,14 @@ async function startFirebase() {
   }
 }
 
+// Lot 4 : les denrées existantes reçoivent une fois pour toutes leur icône automatique
+let iconesMigrees = false;
+function migrerIcones() {
+  if (iconesMigrees || !iconesPretes() || !store.denrees.size) return;
+  iconesMigrees = true;
+  for (const [id, d] of store.denrees) if (d.icone === undefined) store.saveDenree(id, avecIcone({ ...d }));
+}
+
 // Lot 3 : « Bœuf et veau » et « Volaille » sont scindées ; on range les denrées existantes une seule fois
 let categoriesMigrees = false;
 function migrerCategories() {
@@ -1508,7 +1567,8 @@ function init() {
     ui.tab = b.dataset.tab; ui.sub = null; render();
   };
   bindEntree();
-  store.onChange((col) => { if (col === 'denrees') migrerCategories(); render(); });
+  store.onChange((col) => { if (col === 'denrees') { migrerCategories(); migrerIcones(); } render(); });
+  loadIcones().then(() => { migrerIcones(); mounted = ''; render(); }).catch((e) => console.warn('Icônes', e));
   window.addEventListener('online', render);
   window.addEventListener('offline', render);
   if (firebaseConfig && typeof firebaseConfig === 'object' && firebaseConfig.apiKey && firebaseConfig.projectId) startFirebase();

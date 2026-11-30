@@ -1,0 +1,1 @@
+Dessins originaux. Badges d'animaux de la viande : Noto Emoji (Google LLC, Apache 2.0). SVG sans <text>, compatibles flutter_svg.

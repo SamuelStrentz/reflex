@@ -9,7 +9,7 @@ import { scanner } from './scanner.js';
 import { firebaseConfig } from './firebase-config.js';
 import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
 
-const VERSION = '4.0.0';
+const VERSION = '5.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
@@ -20,7 +20,7 @@ let draft = { lignes: [] };
 const saveDraft = () => {};
 localStorage.removeItem('reflex.draft');
 
-const ui = { tab: 'stock', sub: null, lieu: '', q: '', catQ: '', open: new Set() };
+const ui = { tab: 'stock', sub: null, lieu: '', q: '', catQ: '', open: new Set(), src: '', sel: null };
 const pk = { path: [], q: '', pendingEan: null, pendingNom: null };
 let fbUser = null, signOutFn = null, firebaseErreur = '';
 const fb = { fs: null, db: null, foyer: null, membres: [] };
@@ -129,23 +129,59 @@ const VIEWS = {
 
   // ---------- Historique ----------
   historique: {
-    shell: () => `<header class="top"><div><h1>Historique</h1><div class="sub" id="hi-sub"></div></div><span id="sync"></span></header><div id="hi-list"></div>`,
+    shell: () => `<header class="top"><div><h1>Historique</h1><div class="sub" id="hi-sub"></div></div><span id="sync"></span></header>
+      <div class="chips" id="hi-src">${[['', 'Toutes'], ['ticket', '🧾 Tickets'], ['manuel', '✋ Manuelles']].map(([k, t]) => `<button class="chip" data-src="${k}">${t}</button>`).join('')}</div>
+      <div class="selbar" id="hi-sel" hidden></div>
+      <div id="hi-list"></div>`,
     bind() {
-      $('#hi-list').onclick = async (e) => {
+      // appui long : mode sélection pour supprimer plusieurs entrées
+      let timer = null, appuiLong = false, x0 = 0, y0 = 0;
+      const list = $('#hi-list');
+      list.addEventListener('pointerdown', (e) => {
+        const h = e.target.closest('[data-hist]'); if (!h || ui.sel) return;
+        appuiLong = false; x0 = e.clientX; y0 = e.clientY;
+        timer = setTimeout(() => { appuiLong = true; vibrate(30); entrerSelection(h.dataset.hist); }, 550);
+      });
+      const annuler = (e) => { if (timer && (!e || e.type !== 'pointermove' || Math.hypot(e.clientX - x0, e.clientY - y0) > 10)) { clearTimeout(timer); timer = null; } };
+      ['pointerup', 'pointercancel', 'pointerleave', 'pointermove'].forEach((t) => list.addEventListener(t, annuler));
+      list.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-hist]')) e.preventDefault(); });
+      list.onclick = async (e) => {
+        if (appuiLong) { appuiLong = false; return; }
         const del = e.target.closest('[data-annuler]');
         if (del) {
           if (await askConfirm('Annuler cette entrée ? Ce qu\'il reste de ses articles sera retiré du stock.', 'Annuler l\'entrée', true)) store.annulerEntree(del.dataset.annuler);
           return;
         }
         const h = e.target.closest('[data-hist]');
-        if (h) { const id = h.dataset.hist; ui.open.has(id) ? ui.open.delete(id) : ui.open.add(id); VIEWS.historique.update(); }
+        if (!h) return;
+        const id = h.dataset.hist;
+        if (ui.sel) { ui.sel.has(id) ? ui.sel.delete(id) : ui.sel.add(id); vibrate(10); }
+        else ui.open.has(id) ? ui.open.delete(id) : ui.open.add(id);
+        VIEWS.historique.update();
+      };
+      $('#hi-src').onclick = (e) => { const b = e.target.closest('[data-src]'); if (b) { ui.src = b.dataset.src; VIEWS.historique.update(); } };
+      $('#hi-sel').onclick = (e) => {
+        const b = e.target.closest('[data-act]'); if (!b) return;
+        const vis = entreesVisibles().map((x) => x.id);
+        if (b.dataset.act === 'quitter') sortirSelection();
+        if (b.dataset.act === 'tout') { const tout = vis.every((id) => ui.sel.has(id)); vis.forEach((id) => (tout ? ui.sel.delete(id) : ui.sel.add(id))); VIEWS.historique.update(); }
+        if (b.dataset.act === 'suppr' && ui.sel.size) supprimerSelection();
       };
     },
     update() {
       $('#sync').innerHTML = syncPill();
-      const es = store.entreesTriees();
-      $('#hi-sub').textContent = `${es.length} entrée${es.length > 1 ? 's' : ''} de stock`;
-      if (!es.length) { setHTML($('#hi-list'), '<div class="empty"><b>Aucune entrée</b>Chaque passage en caisse validé apparaîtra ici, avec les quantités et les prix.</div>'); return; }
+      $$('#hi-src .chip').forEach((c) => c.classList.toggle('on', c.dataset.src === (ui.src || '')));
+      const toutes = store.entreesTriees();
+      const es = entreesVisibles();
+      $('#hi-sub').textContent = `${toutes.length} entrée${toutes.length > 1 ? 's' : ''} de stock`;
+      const bar = $('#hi-sel');
+      bar.hidden = !ui.sel;
+      if (ui.sel) {
+        const tout = es.length && es.every((x) => ui.sel.has(x.id));
+        bar.innerHTML = `<button class="icon" data-act="quitter" aria-label="Quitter la sélection">✕</button><b>${ui.sel.size} sélectionnée${ui.sel.size > 1 ? 's' : ''}</b>
+          <button class="link" data-act="tout">${tout ? 'Tout désélectionner' : 'Tout sélectionner'}</button><button class="btn danger" data-act="suppr" ${ui.sel.size ? '' : 'disabled'}>Supprimer</button>`;
+      }
+      if (!es.length) { setHTML($('#hi-list'), `<div class="empty"><b>Aucune entrée${ui.src ? ' de ce type' : ''}</b>Chaque passage en caisse validé apparaîtra ici, avec les quantités et les prix.</div>`); return; }
       let html = '', mois = '';
       for (const e of es) {
         const m = fmtDate(e.date, { month: 'long', year: 'numeric' });
@@ -154,11 +190,13 @@ const VIEWS = {
           const tot = es.filter((x) => fmtDate(x.date, { month: 'long', year: 'numeric' }) === m).reduce((s, x) => s + (x.total || 0), 0);
           html += `<div class="month"><span>${m}</span><span>${tot ? fmtPrix(tot) : ''}</span></div>`;
         }
-        const open = ui.open.has(e.id);
-        html += `<div class="hist ${open ? 'open' : ''}">
-          <button data-hist="${e.id}"><div class="d"><b>${cap(fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</b>
-          <small>${fmtDate(e.date, { hour: '2-digit', minute: '2-digit' })} · ${e.lignes.length} article${e.lignes.length > 1 ? 's' : ''}${e.magasin?.enseigne ? ` · ${esc(e.magasin.enseigne)}${e.magasin.ville ? ' ' + esc(e.magasin.ville) : ''}` : ''}</small></div>
-          <span class="tot">${e.total ? fmtPrix(e.total) : ''}</span><span class="chev">›</span></button>
+        const open = !ui.sel && ui.open.has(e.id);
+        const src = sourceEntree(e);
+        const coche = ui.sel?.has(e.id);
+        html += `<div class="hist ${open ? 'open' : ''} ${coche ? 'coche' : ''}">
+          <button data-hist="${e.id}">${ui.sel ? `<span class="ck2 ${coche ? 'on' : ''}">${coche ? '✓' : ''}</span>` : ''}<div class="d"><b>${cap(fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</b>
+          <small><span class="src ${src}">${src === 'ticket' ? '🧾 Ticket' : '✋ Manuelle'}</span> ${fmtDate(e.date, { hour: '2-digit', minute: '2-digit' })} · ${e.lignes.length} article${e.lignes.length > 1 ? 's' : ''}${e.magasin?.enseigne ? ` · ${esc(e.magasin.enseigne)}${e.magasin.ville ? ' ' + esc(e.magasin.ville) : ''}` : ''}</small></div>
+          <span class="tot">${e.total ? fmtPrix(e.total) : ''}</span>${ui.sel ? '' : '<span class="chev">›</span>'}</button>
           <div class="lines">${e.lignes.map((l) => `<div class="hl"><span class="e">${emoLigne(l)}</span>
             <span class="t">${esc(store.denrees.get(l.denreeId)?.nom || l.nom)}<small>${qteLigne(l)} · ${lieu(l.lieu).court}${l.dlc ? ' · DLC ' + fmtDate(l.dlc) : ''}</small></span>
             <span>${l.prix ? fmtPrix(l.prix) : ''}</span></div>`).join('')}
@@ -259,7 +297,7 @@ const VIEWS = {
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 4<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 5<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
     },
   },
 
@@ -294,6 +332,41 @@ const VIEWS = {
     },
   },
 };
+
+// ---------- Historique : source et sélection ----------
+const sourceEntree = (e) => e.source || (e.magasin?.enseigne || e.lignes?.some((l) => l.libelle) ? 'ticket' : 'manuel');
+const entreesVisibles = () => store.entreesTriees().filter((e) => !ui.src || sourceEntree(e) === ui.src);
+let selH = null;
+function entrerSelection(id) {
+  ui.sel = new Set([id]);
+  selH = pushLayer(() => { selH = null; ui.sel = null; VIEWS.historique.update(); });
+  VIEWS.historique.update();
+}
+function sortirSelection() {
+  ui.sel = null; killLayer(selH); selH = null;
+  if (mounted === 'historique') VIEWS.historique.update();
+}
+function supprimerSelection() {
+  const ids = [...ui.sel];
+  const n = ids.length;
+  const lots = [...store.lots.values()].filter((l) => ids.includes(l.entreeId) && l.qte > 0).length;
+  openSheet((s) => {
+    s.el.innerHTML = `<div class="sheet-head"><span class="e">🗑️</span><div><h2>Supprimer ${n} entrée${n > 1 ? 's' : ''}</h2><small>de l'historique</small></div></div>
+      ${lots ? `<div class="card"><p style="margin:0;font-size:15px;line-height:1.45">${lots} lot${lots > 1 ? 's' : ''} issu${lots > 1 ? 's' : ''} de ces entrées ${lots > 1 ? 'sont' : 'est'} encore en stock.</p></div>` : ''}
+      <div class="list" style="gap:10px">
+        ${lots ? '<button class="btn danger block" data-m="stock">Supprimer et retirer du stock</button>' : ''}
+        <button class="btn ${lots ? '' : 'danger'} block" data-m="hist">${lots ? 'Supprimer l\'historique seulement' : 'Supprimer'}</button>
+        <button class="btn block" data-m="non">Annuler</button></div>`;
+    s.el.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => {
+      const m = b.dataset.m;
+      s.close();
+      if (m === 'non') return;
+      store.supprimerEntrees(ids, m === 'stock');
+      sortirSelection();
+      toast(`${n} entrée${n > 1 ? 's' : ''} supprimée${n > 1 ? 's' : ''}`);
+    }; });
+  });
+}
 
 function tileStock(s) {
   const d = s.denree;
@@ -453,7 +526,7 @@ function openStock(id) {
           ${a.total ? `<div class="wrap">${chipsU.map(([q, t]) => `<button class="chip" data-out="${q}">${t}</button>`).join('')}</div>
           <div class="row" style="margin-top:10px"><div class="unit-in grow"><input id="out-q" inputmode="decimal" placeholder="Quantité"><span style="align-self:center;color:var(--mute)">${u}</span></div><button class="btn primary" data-out-custom>Retirer</button></div>` : ''}
           <button class="link" data-fini style="margin-top:10px">Tout est fini</button></div>
-        <div class="card"><h4>Lots</h4>${lots.map((l) => {
+        <div class="card"><div class="row" style="margin-bottom:6px"><h4 class="grow" style="margin:0">Lots</h4><button class="link" data-move>Tout déplacer</button></div>${lots.map((l) => {
           if (l.entame) return `<div class="lot"><span class="mini-jar unk"><i style="height:50%"></i></span><span class="t">Entamé · quantité inconnue<small>${lieu(l.lieu).emoji} ${lieu(l.lieu).court}${l.dlc ? ' · DLC ' + fmtDate(l.dlc) : ''} · entré le ${fmtDate(l.dateEntree)}</small></span><button class="chip small" data-finlot="${l.id}">Terminé</button></div>`;
           const pct = Math.round((u === 'u' ? l.qte / l.qteInit : ((l.qte % l.contenance) || l.contenance) / l.contenance) * 100);
           const j = joursAvant(l.dlc);
@@ -484,6 +557,7 @@ function openStock(id) {
       const cust = s.el.querySelector('[data-out-custom]');
       if (cust) cust.onclick = () => { const q = parseNum($('#out-q').value); if (q > 0) doSortie(id, q); };
       s.el.querySelectorAll('[data-lot]').forEach((b) => { b.onclick = () => editLot(b.dataset.lot); });
+      s.el.querySelector('[data-move]')?.addEventListener('click', () => deplacerSheet(id));
     };
     s.refresh = () => { const a = document.activeElement; if (!(s.el.contains(a) && a.tagName === 'INPUT')) draw(); };
     draw();
@@ -555,6 +629,22 @@ function dlcSheet() {
     };
     s.refresh = draw;
     draw();
+  });
+}
+
+// Déplace tout le stock d'une denrée (et son lieu par défaut) vers un autre lieu
+function deplacerSheet(id) {
+  const d = store.denrees.get(id);
+  openSheet((s) => {
+    s.el.innerHTML = `<div class="sheet-head"><span class="e">${emo(d)}</span><div><h2>Tout déplacer</h2><small>${esc(d.nom)} : tous les lots et le lieu par défaut</small></div></div>
+      <div class="list">${LIEUX.map((x) => `<button class="item" data-l="${x.id}"><span class="e">${x.emoji}</span><span class="t"><b>${x.nom}</b></span></button>`).join('')}</div>`;
+    s.el.querySelectorAll('[data-l]').forEach((b) => { b.onclick = () => {
+      const l = b.dataset.l;
+      const n = store.deplacer(id, l);
+      if (d.lieu !== l) store.saveDenree(id, { ...d, lieu: l });
+      s.close();
+      toast(`${d.nom} : ${n} lot${n > 1 ? 's' : ''} déplacé${n > 1 ? 's' : ''} vers ${lieu(l).nom}`);
+    }; });
   });
 }
 
@@ -673,6 +763,11 @@ function editDenree(id) {
         const data = { ...f, emoji: emojiFor(f.nom, f.cat2), lieu: f.lieu || defaultsFor(f.cat2).lieu };
         if (data.iconeAuto !== false) avecIcone(data, true);
         if (!(data.seuil > 0)) delete data.seuil;
+        const aDeplacer = id ? store.lotsDe(id).filter((l) => l.qte > 0 && l.lieu !== data.lieu).length : 0;
+        if (aDeplacer) {
+          askConfirm(`${aDeplacer} lot${aDeplacer > 1 ? 's' : ''} de « ${f.nom} » ${aDeplacer > 1 ? 'sont' : 'est'} ailleurs qu'en ${lieu(data.lieu).nom}. Les y déplacer aussi ?`, 'Déplacer le stock')
+            .then((ok) => { if (ok) { const n = store.deplacer(id, data.lieu); toast(`${n} lot${n > 1 ? 's' : ''} déplacé${n > 1 ? 's' : ''}`); } });
+        }
         if (data.mode === 'unite') delete data.unite; else delete data.poidsUnitaire;
         store.saveDenree(id, data);
         s.close(); toast(ex ? 'Denrée mise à jour' : 'Denrée créée');
@@ -1058,7 +1153,7 @@ function valider() {
   const sansCat = draft.lignes.findIndex((l) => !l.denreeId && !l.nouvelleDenree?.cat2);
   if (sansCat >= 0) { toast('Une nouvelle denrée n\'a pas de catégorie'); return ligneSheet({ editIndex: sansCat }); }
   const n = draft.lignes.length;
-  store.validerEntree(draft.lignes, draft.magasin);
+  store.validerEntree(draft.lignes, draft.magasin, draft.viaTicket ? 'ticket' : 'manuel');
   // les denrées achetées sont cochées dans la liste de courses
   const ids = new Set(draft.lignes.map((l) => l.denreeId).filter(Boolean));
   const coches = store.cocherCourses(ids);
@@ -1268,6 +1363,7 @@ function revueTicket(res) {
         let n = 0;
         for (const a of arts.filter((x) => x.on && x.cible)) { ajouterLigne(ligneDepuisTicket(a)); n++; }
         draft.magasin = clean0(mag);
+        draft.viaTicket = true;
         s.close(); resetPicker(); renderPicker();
         toast(`${n} article${n > 1 ? 's' : ''} du ticket ajouté${n > 1 ? 's' : ''} : vérifie le panier puis valide`);
       };
@@ -1564,6 +1660,7 @@ function init() {
   $('#tabs').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'fab') return openEntree();
+    if (ui.sel) sortirSelection();
     ui.tab = b.dataset.tab; ui.sub = null; render();
   };
   bindEntree();

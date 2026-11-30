@@ -126,7 +126,7 @@ export const store = {
   delEan(ean) { this.backend.commit([{ type: 'del', col: 'eans', id: ean }]); },
 
   // lignes : [{ denreeId | nouvelleDenree:{...}, lieu, nb, contenance, poidsTotal, prix, dlc, ean, eanNom }]
-  validerEntree(lignes, magasin) {
+  validerEntree(lignes, magasin, source) {
     const now = new Date().toISOString();
     const entreeId = uid();
     const ops = [];
@@ -173,7 +173,7 @@ export const store = {
         poids: d.mode === 'unite' ? Math.round(lot.poidsUnitaire * lg.nb) : undefined, poidsPese: lot.poidsPese || undefined,
         lieu: lg.lieu, prix: lg.prix ?? undefined, dlc: lg.dlc || undefined, ean: lg.ean || undefined, entame: lg.entame || undefined, lotId }));
     }
-    ops.push({ type: 'set', col: 'entrees', id: entreeId, data: clean({ date: now, lignes: snap, total: total || undefined, magasin: magasin ? clean(magasin) : undefined }) });
+    ops.push({ type: 'set', col: 'entrees', id: entreeId, data: clean({ date: now, lignes: snap, total: total || undefined, magasin: magasin ? clean(magasin) : undefined, source: source || undefined }) });
     this.backend.commit(ops);
     return entreeId;
   },
@@ -256,6 +256,22 @@ export const store = {
     const ops = [{ type: 'del', col: 'lots', id }];
     if (l) ops.push({ type: 'set', col: 'mouvements', id: uid(), data: { type: 'correction', denreeId: l.denreeId, qte: -l.qte, unite: l.unite, date: new Date().toISOString() } });
     this.backend.commit(ops);
+  },
+
+  // Suppression groupée depuis l'historique, avec ou sans retrait du stock restant
+  supprimerEntrees(ids, avecStock) {
+    const set = new Set(ids);
+    const ops = ids.map((id) => ({ type: 'del', col: 'entrees', id }));
+    if (avecStock) for (const [lid, l] of this.lots) if (set.has(l.entreeId)) ops.push({ type: 'del', col: 'lots', id: lid });
+    this.backend.commit(ops);
+  },
+
+  // Déplace tous les lots d'une denrée vers un autre lieu
+  deplacer(denreeId, lieu) {
+    const ops = [];
+    for (const [id, l] of this.lots) if (l.denreeId === denreeId && l.lieu !== lieu) ops.push({ type: 'set', col: 'lots', id, data: { ...l, lieu } });
+    if (ops.length) this.backend.commit(ops);
+    return ops.length;
   },
 
   // Annule une entrée : supprime l'entrée et ce qu'il reste de ses lots

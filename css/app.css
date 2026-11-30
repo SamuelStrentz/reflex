@@ -286,3 +286,16 @@ h1, h2, h3 { margin: 0; }
 .ico-grid button { background: var(--card); border-radius: 12px; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .ico-grid .ico { width: 48px; height: 48px; }
 .ico-grid span { font-size: 11px; color: var(--mute); line-height: 1.2; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* ---------- Historique : source et sélection ---------- */
+.src { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; margin-right: 4px; }
+.src.ticket { background: #e6efff; color: var(--nuit); }
+.src.manuel { background: #eef0f3; color: var(--mute); }
+.selbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; margin: 4px 12px 8px; padding: 8px 10px; border-radius: 14px; background: var(--nuit); color: #fff; }
+.selbar b { flex: 1; font-size: 15px; }
+.selbar .link { color: #cfdaff; font-size: 14px; }
+.selbar .btn { padding: 8px 12px; background: #fff; }
+.selbar .icon { color: #fff; width: 34px; height: 34px; }
+.hist > button .ck2 { width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--line); flex: none; display: grid; place-items: center; color: #fff; font-size: 13px; }
+.hist > button .ck2.on { background: var(--nuit); border-color: var(--nuit); }
+.hist.coche { box-shadow: 0 0 0 2px var(--nuit); }
+.hist > button { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

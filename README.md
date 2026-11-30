@@ -2,6 +2,13 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 5
+
+- **Déplacer le stock** : « Tout déplacer » dans la fiche d'une denrée (tous les lots et le lieu par défaut). Changer le lieu par défaut d'une denrée propose aussi de déplacer les lots existants (avant, seul le lieu par défaut changeait, le stock restait à l'ancien emplacement).
+- **Historique** : chaque entrée indique sa source (🧾 Ticket ou ✋ Manuelle), avec un filtre en haut de l'écran.
+- **Suppression groupée** : appui long sur une entrée → mode sélection (cases à cocher, « Tout sélectionner »), suppression de l'historique seul ou avec retrait du stock restant.
+- **Lecture des tickets** : nouveau calcul de correspondance qui combine les mots du produit retrouvés, les mots du libellé expliqués et la ressemblance des lettres (paires de lettres communes). « TAB CHOC LAIT NOIS » donne désormais « Chocolat au lait » et non plus « Lait ».
+
 ## Lot 4 : banque d'icônes
 
 - 8 139 pictogrammes (banque créée par Noémie), convertis en WebP 128 px (≈ 31 Mo, téléchargés à la demande puis gardés en cache).

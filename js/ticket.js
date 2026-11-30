@@ -237,6 +237,8 @@ const ABBR = {
   cr: 'creme', ess: 'essuie', gd: 'gel douche', pt: 'petit', oeuf: 'oeufs', oe: 'oeufs', emment: 'emmental', mozza: 'mozzarella',
   javel: 'eau javel', sac: 'sacs', alu: 'aluminium', liq: 'liquide', vaiss: 'vaisselle', less: 'lessive', adouc: 'adoucissant',
   dentif: 'dentifrice', shp: 'shampooing', croq: 'croquettes', pat: 'pates', fr: 'frais', jb: 'jambon', jamb: 'jambon',
+  tab: 'tablette', tabl: 'tablette', choc: 'chocolat', nois: 'noisette', nat: 'nature', demi: 'demi', ecreme: 'ecreme',
+  conf: 'confiture', biscu: 'biscuit', bisc: 'biscuit', fromg: 'fromage', pdl: 'pomme', sauc: 'saucisse', chip: 'chips',
 };
 const STOP = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'a', 'au', 'aux', 'en', 'et', 'pour', 'd', 'l', 'avec', 'sans']);
 const tokens = (s) => norm(s).replace(/['’]/g, ' ').split(/[^a-z]+/).filter((t) => t.length >= 2 && !STOP.has(t)).map((t) => t.replace(/(s|x)$/, ''));
@@ -261,18 +263,42 @@ export function preparerCandidats(denrees, ref) {
   return c.filter((x) => x.toks.length);
 }
 
+// Similarité des lettres : coefficient de Dice sur les paires de lettres (bigrammes)
+function bigrammes(str) {
+  const m = new Map();
+  for (const mot of str.split(' ')) {
+    const w = ` ${mot} `;
+    for (let i = 0; i < w.length - 1; i++) { const b = w.slice(i, i + 2); m.set(b, (m.get(b) || 0) + 1); }
+  }
+  return m;
+}
+function dice(a, b) {
+  const A = bigrammes(a), B = bigrammes(b);
+  let inter = 0, na = 0, nb = 0;
+  for (const v of A.values()) na += v;
+  for (const v of B.values()) nb += v;
+  for (const [k, v] of A) inter += Math.min(v, B.get(k) || 0);
+  return na + nb ? (2 * inter) / (na + nb) : 0;
+}
+
+// Score combiné : mots du candidat retrouvés, mots du libellé expliqués, et ressemblance des lettres.
+// Un candidat court (« Lait ») n'explique qu'une partie de « TAB CHOC LAIT NOIS » : il perd face à « Chocolat au lait ».
 export function trouverDenree(libelle, candidats) {
   const lt = tokensLibelle(libelle);
   if (!lt.length) return null;
+  const ltStr = lt.join(' ');
   let best = null;
   for (const c of candidats) {
     if (!lt.some((t) => correspond(t, c.toks[0]))) continue; // le nom principal doit apparaître
-    const ok = c.toks.filter((ct) => lt.some((t) => correspond(t, ct))).length;
-    const exacts = c.toks.filter((ct) => lt.includes(ct)).length;
-    let score = ok / c.toks.length;
-    if (score < 0.99 && !(c.type === 'denree' && score >= 0.5)) continue;
-    score += (c.type === 'denree' ? 0.3 : 0) + c.toks.length * 0.05 + (exacts / c.toks.length) * 0.1;
-    if (!best || score > best.score || (score === best.score && c.nom.length < best.nom.length)) best = { ...c, score };
+    const candCov = c.toks.filter((ct) => lt.some((t) => correspond(t, ct))).length / c.toks.length;
+    if (candCov < 0.5) continue;
+    const labCov = lt.filter((t) => c.toks.some((ct) => correspond(t, ct))).length / lt.length;
+    const d = dice(ltStr, c.toks.join(' '));
+    let score = 0.45 * candCov + 0.35 * labCov + 0.2 * d + (c.type === 'denree' ? 0.05 : 0);
+    if (candCov < 0.99) score -= 0.15;
+    if (!best || score > best.score || (score === best.score && c.nom.length < best.nom.length)) best = { ...c, score, candCov };
   }
-  return best;
+  if (!best) return null;
+  const seuil = best.candCov >= 0.99 ? 0.55 : 0.6;
+  return best.score >= seuil ? best : null;
 }

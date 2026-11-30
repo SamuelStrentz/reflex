@@ -1628,14 +1628,22 @@ function configRelaisSheet() {
   openSheet((s) => {
     s.el.innerHTML = `<div class="sheet-head"><span class="e">🔔</span><div><h2>Relais de notifications</h2><small>Réglage commun à tout le foyer</small></div></div>
       <div class="card">
-        <label class="field"><span>Adresse du relais Cloudflare</span><input id="rl-url" value="${esc(fb.config?.relais || '')}" placeholder="https://reflex-notifs.xxx.workers.dev" autocomplete="off"></label>
-        <label class="field"><span>Clé publique VAPID</span><input id="rl-cle" value="${esc(fb.config?.vapidPublic || '')}" placeholder="B…" autocomplete="off"></label>
+        <label class="field"><span>Adresse du relais Cloudflare</span><input id="rl-url" value="${esc(fb.config?.relais || '')}" placeholder="https://reflex-notifs.xxx.workers.dev" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url"></label>
+        <label class="field"><span>Clé publique VAPID</span><input id="rl-cle" value="${esc(fb.config?.vapidPublic || '')}" placeholder="B… (87 caractères)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
         <p class="hint">Mise en place pas à pas dans serveur/README.md (offre gratuite de Cloudflare, sans carte bancaire).</p></div>
       <div class="actions"><button class="btn" data-n>Annuler</button><button class="btn primary" data-y>Tester et enregistrer</button></div>`;
     s.el.querySelector('[data-n]').onclick = () => s.close();
     s.el.querySelector('[data-y]').onclick = async () => {
-      const relais = $('#rl-url').value.trim().replace(/\/$/, ''), vapidPublic = $('#rl-cle').value.trim();
-      if (!/^https:\/\//.test(relais) || vapidPublic.length < 80) return toast('Adresse ou clé invalide');
+      // tolérant : adresse sans https://, avec /cles, clé collée avec guillemets ou libellé
+      let relais = $('#rl-url').value.trim().replace(/\s+/g, '').replace(/\/cles\/?$/, '').replace(/\/+$/, '');
+      if (relais && !/^https?:\/\//.test(relais)) relais = 'https://' + relais;
+      const vapidPublic = $('#rl-cle').value.replace(/VAPID_PUBLIC/g, '').replace(/[\s"':,{}]/g, '');
+      if (!/^https:\/\/[^/]+\.[^/]+/.test(relais)) return toast('Adresse du relais invalide : elle doit ressembler à https://reflex-notifs.xxx.workers.dev', null, null, 6000);
+      let octets = null;
+      try { octets = Uint8Array.from(atob(vapidPublic.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((vapidPublic.length + 3) % 4)), (c) => c.charCodeAt(0)); } catch { /* rien */ }
+      if (!octets || octets.length !== 65 || octets[0] !== 4) {
+        return toast(vapidPublic.length > 30 && vapidPublic.length < 50 ? 'Ceci ressemble à la clé PRIVÉE : colle la clé VAPID_PUBLIC (87 caractères, commence par B)' : `Clé publique invalide (${vapidPublic.length} caractères au lieu de 87)`, null, null, 7000);
+      }
       try {
         const r = await notifs.testerRelais(relais);
         if (!r.configure) return toast('Le relais répond, mais ses variables ne sont pas toutes renseignées', null, null, 6000);

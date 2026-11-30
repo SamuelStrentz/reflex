@@ -1,5 +1,5 @@
 // Service worker : appli utilisable hors ligne (coquille + Ciqual + SDK Firebase en cache)
-const CACHE = 'reflex-v6.0.0';
+const CACHE = 'reflex-v6.0.1';
 const APP = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/store.js', './js/categories.js', './js/util.js', './js/off.js', './js/referentiel.js', './js/ticket.js', './js/foyer.js', './js/icones.js', './js/notifs.js', './js/scanner.js', './js/firebase-config.js',

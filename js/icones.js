@@ -20,14 +20,19 @@ export function toks(s) {
 export const RAYONS_PAR_FAMILLE = {
   fruits: ['Fruits & légumes', 'Épicerie sucrée'],
   legumes: ['Fruits & légumes'],
-  viandes: ['Viande', 'Poisson & fruits de mer'],
+  viandes: ['Viande'],
+  poissons: ['Poisson & fruits de mer'],
   laitiers: ['Crèmerie & œufs', 'Fromages'],
-  feculents: ['Pâtes & riz', 'Boulangerie & pâtisserie', 'Épicerie salée', 'Épicerie sucrée'],
-  legumineuses: ['Épicerie salée', 'Pâtes & riz', 'Fruits & légumes'],
-  epicerie: ['Épicerie salée', 'Épicerie sucrée', 'Boissons sans alcool', 'Alcools', 'Poisson & fruits de mer'],
-  matieres: ['Épicerie salée', 'Crèmerie & œufs'],
-  maison: ['Entretien & maison'],
+  plats: ['Crèmerie & œufs', 'Épicerie salée', 'Viande'],
+  epicerie: ['Épicerie salée', 'Pâtes & riz', 'Poisson & fruits de mer'],
+  'epicerie-sucree': ['Épicerie sucrée', 'Épicerie salée'],
+  boulangerie: ['Boulangerie & pâtisserie', 'Épicerie sucrée'],
+  'boissons-zone': ['Boissons sans alcool', 'Alcools', 'Crèmerie & œufs'],
+  surgeles: ['Surgelés'],
   hygiene: ['Hygiène & beauté'],
+  maison: ['Entretien & maison'],
+  pharmacie: ['Hygiène & beauté'],
+  bricolage: ['Entretien & maison'],
   animaux: ['Animaux'],
 };
 
@@ -43,21 +48,36 @@ const IMPOSES = {
 
 // Icônes des catégories (nom d'une icône de la banque)
 export const ICONES_CATEGORIES = {
-  fruits: 'Pomme Gala', legumes: 'Carotte', viandes: 'Entrecôte', laitiers: 'Camembert', feculents: 'Spaghetti', legumineuses: 'Lentilles vertes',
-  epicerie: 'Coulis de tomates', matieres: "Huile d'olive vierge extra", maison: 'Lessive liquide (bidon)', hygiene: 'Gel douche', animaux: 'Croquettes chien adulte',
-  agrumes: 'Orange navel', pepins: 'Poire Williams', noyau: 'Pêche jaune', rouges: 'Fraise', exotiques: 'Ananas', secs: 'Noix', 'fruits-autres': 'Raisin blanc',
-  racines: 'Pomme de terre', feuilles: 'Laitue', choux: 'Brocoli', legfruits: 'Tomate Roma', bulbes: 'Oignon jaune', courges: 'Citrouille',
-  champignons: 'Champignon de Paris', 'legumes-autres': 'Petits pois', boeuf: 'Entrecôte', veau: 'Carré de veau', porc: 'Côte de porc',
-  poulet: 'Poulet entier', volaille: 'Cuisse de dinde', agneau: "Gigot d'agneau", charcuterie: 'Jambon blanc', poisson: 'Filet de cabillaud',
-  mer: 'Crevettes roses', elabores: 'Cordons bleus de poulet', oeufs: 'Œufs plein air', lait: 'Lait demi-écrémé', fromages: 'Camembert',
-  yaourts: 'Yaourt nature', creme: 'Crème fraîche épaisse', pates: 'Spaghetti', riz: 'Riz blanc', cereales: 'Semoule de blé', farines: 'Farine de blé T55',
-  pain: 'Pain de campagne', frais: 'Ravioles du Dauphiné', petitdej: 'Muesli', lentilles: 'Lentilles vertes', poischiches: 'Pois chiches',
-  haricots: 'Haricots rouges', poiscasses: 'Pois cassés', 'legumineuses-autres': 'Fèves', conserves: 'Petits pois carottes', sauces: 'Coulis de tomates',
-  sucre: 'Miel de fleurs', chocolat: 'Chocolat noir', biscuits: 'Petits beurre', boissons: "Jus d'orange", cafe: 'Café moulu', aides: 'Bouillon de volaille',
-  beurre: 'Beurre doux', huiles: "Huile d'olive vierge extra", vinaigres: 'Vinaigre de vin rouge', sel: 'Sel fin', epices: 'Poivre noir',
-  condiments: 'Moutarde de Dijon', lessive: 'Lessive liquide (bidon)', vaisselle: 'Liquide vaisselle', nettoyants: 'Nettoyant multi-usages',
-  papier: 'Papier toilette blanc', emballages: 'Sacs poubelle', 'maison-autres': 'Piles', corps: 'Gel douche', cheveux: 'Shampooing',
-  dents: 'Dentifrice', soins: 'Déodorant stick fraîcheur', chien: 'Croquettes chien adulte', chat: 'Croquettes chat adulte', 'animaux-soins': 'Collier pour chien',
+  // familles
+  fruits: 'Pomme Gala', legumes: 'Carotte', viandes: 'Entrecôte', poissons: 'Filet de cabillaud', laitiers: 'Camembert', plats: 'Lasagnes',
+  epicerie: 'Spaghetti', 'epicerie-sucree': 'Miel de fleurs', boulangerie: 'Baguette', 'boissons-zone': "Jus d'orange", surgeles: 'Petits pois surgelés',
+  hygiene: 'Gel douche', maison: 'Lessive liquide (bidon)', pharmacie: 'Paracétamol', bricolage: 'Piles', animaux: 'Croquettes chien adulte',
+  // sous-catégories
+  agrumes: 'Orange navel', pepins: 'Poire Williams', noyau: 'Pêche jaune', rouges: 'Fraise', exotiques: 'Ananas', 'fruits-autres': 'Raisin blanc',
+  racines: 'Pomme de terre', bulbes: 'Oignon jaune', feuilles: 'Laitue', choux: 'Brocoli', legfruits: 'Tomate Roma', courges: 'Citrouille',
+  champignons: 'Champignon de Paris', 'legumes-autres': 'Petits pois', herbes: 'Persil plat',
+  boeuf: 'Entrecôte', veau: 'Carré de veau', porc: 'Côte de porc', poulet: 'Poulet entier', volaille: 'Cuisse de dinde', agneau: "Gigot d'agneau",
+  charcuterie: 'Jambon blanc', terrines: 'Terrine de campagne', elabores: 'Cordons bleus de poulet',
+  poisson: 'Filet de cabillaud', 'poisson-fume': 'Saumon fumé', mer: 'Crevettes roses',
+  lait: 'Lait demi-écrémé', yaourts: 'Yaourt nature', 'desserts-lait': 'Crème dessert chocolat', creme: 'Crème fraîche épaisse', fromages: 'Camembert',
+  oeufs: 'Œufs plein air', beurre: 'Beurre doux', frais: 'Ravioles du Dauphiné',
+  restes: 'Boîte de conservation', traiteur: 'Lasagnes',
+  pates: 'Spaghetti', riz: 'Riz blanc', cereales: 'Semoule de blé', legumineuses: 'Lentilles vertes', conserves: 'Petits pois carottes',
+  sauces: 'Coulis de tomates', condiments: 'Moutarde de Dijon', huiles: "Huile d'olive vierge extra", vinaigres: 'Vinaigre de vin rouge',
+  epices: 'Poivre noir', sel: 'Sel fin', soupes: 'Velouté de légumes', aides: 'Bouillon de volaille', apero: 'Chips nature',
+  'patisserie-maison': 'Sucre en poudre (semoule)', farines: 'Farine de blé T55', chocolat: 'Chocolat noir', petitdej: 'Muesli',
+  biscuits: 'Petits beurre', secs: 'Noix',
+  pain: 'Baguette', viennoiseries: 'Croissant', biscottes: 'Biscottes',
+  eaux: 'Eau plate', 'sodas-jus': "Jus d'orange", sirops: 'Sirop de grenadine', bieres: 'Bière blonde (générique)', vins: 'Vin rouge', spiritueux: 'Whisky',
+  'surg-legumes': 'Petits pois surgelés', 'surg-fruits': 'Framboises surgelées', 'surg-frites': 'Frites surgelées', 'surg-pizzas': 'Pizza margherita',
+  glaces: 'Glace vanille',
+  cheveux: 'Shampooing', corps: 'Gel douche', dents: 'Dentifrice', soins: 'Crème hydratante', maquillage: 'Mascara', rasage: 'Rasoir',
+  feminine: 'Serviettes hygiéniques', cotons: 'Cotons démaquillants',
+  lessive: 'Lessive liquide (bidon)', vaisselle: 'Liquide vaisselle', nettoyants: 'Nettoyant multi-usages', papier: 'Papier toilette blanc',
+  emballages: 'Sacs poubelle', eponges: 'Éponge',
+  medicaments: 'Paracétamol', pansements: 'Pansements', desinfection: 'Désinfectant', materiel: 'Thermomètre', vitamines: 'Vitamine C',
+  piles: 'Piles', colle: 'Colle', outils: 'Tournevis', 'maison-autres': 'Ampoule',
+  chien: 'Croquettes chien adulte', friandises: 'Friandises chien', 'animaux-soins': 'Antiparasitaire', jouets: 'Balle pour chien', chat: 'Croquettes chat adulte',
 };
 
 let data = null, prep = null, loading = null, parNom = null;
@@ -128,7 +148,7 @@ function calculerIcone(nom, famille, detail) {
   const q = [...new Set(toks(nom))];
   if (!q.length) return null;
   const pref = RAYONS_PAR_FAMILLE[famille] || null;
-  const veutSurgele = q.some((t) => /^surg|^congel/.test(t));
+  const veutSurgele = q.some((t) => /^surg|^congel/.test(t)) || !!pref?.includes('Surgelés');
   // 1er passage sans le rayon Surgelés (sauf demande explicite), 2e passage avec, faute de mieux
   for (const avecSurgeles of veutSurgele ? [true] : [false, true]) {
     let best = null, second = null;

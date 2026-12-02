@@ -1,97 +1,141 @@
-// Arbre des catégories : niveau 1 (familles) → niveau 2 (sous-catégories)
-// lieu = lieu de stockage proposé par défaut ; perissable = DLC affichée d'office ; mode = mode de saisie par défaut
+// Arbre des catégories (v8) : 3 grands groupes → familles (niveau 1) → sous-catégories (niveau 2)
+// lieu = lieu de stockage proposé ; mode = saisie au contenant (poids) ou à l'unité ; perissable = DLC affichée d'office
+// rayon = rayon de la banque d'icônes à privilégier
+export const VERSION_CATEGORIES = 8;
 export const CATEGORIES = [
-  { id: 'fruits', nom: 'Fruits', emoji: '🍎', lieu: 'epicerie', mode: 'unite', sous: [
-    { id: 'agrumes', nom: 'Agrumes', emoji: '🍊' },
-    { id: 'pepins', nom: 'Pommes et poires', emoji: '🍐' },
-    { id: 'noyau', nom: 'Fruits à noyau', emoji: '🍑' },
-    { id: 'rouges', nom: 'Fruits rouges', emoji: '🍓' },
-    { id: 'exotiques', nom: 'Fruits exotiques', emoji: '🍍' },
-    { id: 'secs', nom: 'Fruits secs et à coque', emoji: '🥜', mode: 'poids' },
-    { id: 'fruits-autres', nom: 'Autres fruits', emoji: '🍇' },
+  // ===== CUISINE =====
+  { id: 'fruits', groupe: 'Cuisine', nom: 'Fruits', emoji: '🍎', lieu: 'epicerie', mode: 'unite', unite: 'g', sous: [
+    { id: 'agrumes', nom: 'Agrumes', emoji: '🍊', rayon: 'Fruits & légumes' },
+    { id: 'pepins', nom: 'Pommes et poires', emoji: '🍐', rayon: 'Fruits & légumes' },
+    { id: 'noyau', nom: 'Fruits à noyau', emoji: '🍑', rayon: 'Fruits & légumes' },
+    { id: 'rouges', nom: 'Fruits rouges', emoji: '🍓', rayon: 'Fruits & légumes' },
+    { id: 'exotiques', nom: 'Fruits exotiques', emoji: '🍍', rayon: 'Fruits & légumes' },
+    { id: 'fruits-autres', nom: 'Autres fruits', emoji: '🍇', rayon: 'Fruits & légumes' },
   ] },
-  { id: 'legumes', nom: 'Légumes', emoji: '🥕', lieu: 'frigo', mode: 'unite', sous: [
-    { id: 'racines', nom: 'Racines et tubercules', emoji: '🥔' },
-    { id: 'feuilles', nom: 'Salades et feuilles', emoji: '🥬' },
-    { id: 'choux', nom: 'Choux', emoji: '🥦' },
-    { id: 'legfruits', nom: 'Légumes-fruits', emoji: '🍅' },
-    { id: 'bulbes', nom: 'Oignons, ail, poireaux', emoji: '🧅' },
-    { id: 'courges', nom: 'Courges', emoji: '🎃' },
-    { id: 'champignons', nom: 'Champignons', emoji: '🍄' },
-    { id: 'legumes-autres', nom: 'Autres légumes', emoji: '🫛' },
+  { id: 'legumes', groupe: 'Cuisine', nom: 'Légumes et herbes', emoji: '🥕', lieu: 'frigo', mode: 'unite', unite: 'g', sous: [
+    { id: 'racines', nom: 'Racines et tubercules', emoji: '🥔', rayon: 'Fruits & légumes' },
+    { id: 'bulbes', nom: 'Oignons, ail, poireaux', emoji: '🧅', rayon: 'Fruits & légumes' },
+    { id: 'feuilles', nom: 'Salades et feuilles', emoji: '🥬', rayon: 'Fruits & légumes' },
+    { id: 'choux', nom: 'Choux', emoji: '🥦', rayon: 'Fruits & légumes' },
+    { id: 'legfruits', nom: 'Légumes-fruits', emoji: '🍅', rayon: 'Fruits & légumes' },
+    { id: 'courges', nom: 'Courges', emoji: '🎃', rayon: 'Fruits & légumes' },
+    { id: 'champignons', nom: 'Champignons', emoji: '🍄', rayon: 'Fruits & légumes' },
+    { id: 'legumes-autres', nom: 'Autres légumes', emoji: '🫛', rayon: 'Fruits & légumes' },
+    { id: 'herbes', nom: 'Herbes fraîches', emoji: '🌿', rayon: 'Fruits & légumes' },
   ] },
-  { id: 'viandes', nom: 'Viandes et poissons', emoji: '🥩', lieu: 'frigo', mode: 'unite', perissable: true, sous: [
-    { id: 'boeuf', nom: 'Bœuf', emoji: '🥩' },
-    { id: 'veau', nom: 'Veau', emoji: '🐄' },
-    { id: 'porc', nom: 'Porc', emoji: '🐖' },
-    { id: 'poulet', nom: 'Poulet', emoji: '🍗' },
-    { id: 'volaille', nom: 'Autres volailles', emoji: '🦆' },
-    { id: 'agneau', nom: 'Agneau et autres viandes', emoji: '🍖' },
-    { id: 'charcuterie', nom: 'Charcuterie', emoji: '🥓', mode: 'poids' },
-    { id: 'poisson', nom: 'Poissons', emoji: '🐟' },
-    { id: 'mer', nom: 'Fruits de mer', emoji: '🦐', mode: 'poids' },
-    { id: 'elabores', nom: 'Préparations', emoji: '🍔' },
+  { id: 'viandes', groupe: 'Cuisine', nom: 'Viandes et charcuterie', emoji: '🥩', lieu: 'frigo', mode: 'unite', unite: 'g', perissable: true, sous: [
+    { id: 'boeuf', nom: 'Bœuf', emoji: '🥩', rayon: 'Viande' },
+    { id: 'veau', nom: 'Veau', emoji: '🐄', rayon: 'Viande' },
+    { id: 'porc', nom: 'Porc', emoji: '🐖', rayon: 'Viande' },
+    { id: 'poulet', nom: 'Poulet', emoji: '🍗', rayon: 'Viande' },
+    { id: 'volaille', nom: 'Autres volailles', emoji: '🦆', rayon: 'Viande' },
+    { id: 'agneau', nom: 'Agneau et autres viandes', emoji: '🍖', rayon: 'Viande' },
+    { id: 'charcuterie', nom: 'Charcuterie', emoji: '🥓', mode: 'poids', rayon: 'Viande' },
+    { id: 'terrines', nom: 'Terrines, pâtés et rillettes', emoji: '🥫', mode: 'poids', rayon: 'Viande' },
+    { id: 'elabores', nom: 'Préparations', emoji: '🍔', rayon: 'Viande' },
   ] },
-  { id: 'laitiers', nom: 'Œufs et laitiers', emoji: '🧀', lieu: 'frigo', mode: 'poids', perissable: true, sous: [
-    { id: 'oeufs', nom: 'Œufs', emoji: '🥚', mode: 'unite' },
-    { id: 'lait', nom: 'Lait', emoji: '🥛', unite: 'ml' },
-    { id: 'fromages', nom: 'Fromages', emoji: '🧀' },
-    { id: 'yaourts', nom: 'Yaourts et desserts', emoji: '🥣', mode: 'unite' },
-    { id: 'creme', nom: 'Crème', emoji: '🍶', unite: 'ml' },
+  { id: 'poissons', groupe: 'Cuisine', nom: 'Poissons et fruits de mer', emoji: '🐟', lieu: 'frigo', mode: 'unite', unite: 'g', perissable: true, sous: [
+    { id: 'poisson', nom: 'Poissons', emoji: '🐟', rayon: 'Poisson & fruits de mer' },
+    { id: 'poisson-fume', nom: 'Poissons fumés et salés', emoji: '🐟', mode: 'poids', rayon: 'Poisson & fruits de mer' },
+    { id: 'mer', nom: 'Fruits de mer', emoji: '🦐', mode: 'poids', rayon: 'Poisson & fruits de mer' },
   ] },
-  { id: 'feculents', nom: 'Féculents et céréales', emoji: '🍝', lieu: 'epicerie', mode: 'poids', sous: [
-    { id: 'pates', nom: 'Pâtes', emoji: '🍝' },
-    { id: 'riz', nom: 'Riz', emoji: '🍚' },
-    { id: 'cereales', nom: 'Semoule et céréales', emoji: '🌾' },
-    { id: 'farines', nom: 'Farines', emoji: '🫓' },
-    { id: 'pain', nom: 'Pain et biscottes', emoji: '🥖' },
-    { id: 'frais', nom: 'Pâtes fraîches et ravioles', emoji: '🥟', lieu: 'frigo', perissable: true },
-    { id: 'petitdej', nom: 'Céréales du matin', emoji: '🥣' },
+  { id: 'laitiers', groupe: 'Cuisine', nom: 'Laitiers, œufs et produits frais', emoji: '🧀', lieu: 'frigo', mode: 'poids', unite: 'g', perissable: true, sous: [
+    { id: 'lait', nom: 'Lait', emoji: '🥛', unite: 'ml', rayon: 'Crèmerie & œufs' },
+    { id: 'yaourts', nom: 'Yaourts et fromages blancs', emoji: '🥣', mode: 'unite', rayon: 'Crèmerie & œufs' },
+    { id: 'desserts-lait', nom: 'Desserts lactés', emoji: '🍮', mode: 'unite', rayon: 'Crèmerie & œufs' },
+    { id: 'creme', nom: 'Crème', emoji: '🍶', unite: 'ml', rayon: 'Crèmerie & œufs' },
+    { id: 'fromages', nom: 'Fromages', emoji: '🧀', rayon: 'Fromages' },
+    { id: 'oeufs', nom: 'Œufs', emoji: '🥚', mode: 'unite', rayon: 'Crèmerie & œufs' },
+    { id: 'beurre', nom: 'Beurre et matières grasses', emoji: '🧈', rayon: 'Crèmerie & œufs' },
+    { id: 'frais', nom: 'Pâtes fraîches et ravioles', emoji: '🥟', rayon: 'Crèmerie & œufs' },
   ] },
-  { id: 'legumineuses', nom: 'Légumineuses', emoji: '🫘', lieu: 'epicerie', mode: 'poids', sous: [
-    { id: 'lentilles', nom: 'Lentilles', emoji: '🫘' },
-    { id: 'poischiches', nom: 'Pois chiches', emoji: '🫘' },
-    { id: 'haricots', nom: 'Haricots secs', emoji: '🫘' },
-    { id: 'poiscasses', nom: 'Pois cassés', emoji: '🫛' },
-    { id: 'legumineuses-autres', nom: 'Autres légumineuses', emoji: '🫘' },
+  { id: 'plats', groupe: 'Cuisine', nom: 'Plats cuisinés et restes', emoji: '🍲', lieu: 'frigo', mode: 'unite', unite: 'g', perissable: true, sous: [
+    { id: 'restes', nom: 'Restes et plats maison', emoji: '🍱' },
+    { id: 'traiteur', nom: 'Plats cuisinés du commerce', emoji: '🥡', mode: 'poids', rayon: 'Crèmerie & œufs' },
   ] },
-  { id: 'epicerie', nom: 'Épicerie', emoji: '🥫', lieu: 'epicerie', mode: 'poids', sous: [
-    { id: 'conserves', nom: 'Conserves', emoji: '🥫' },
-    { id: 'sauces', nom: 'Sauces et coulis', emoji: '🍅' },
-    { id: 'sucre', nom: 'Sucre, miel, confitures', emoji: '🍯' },
-    { id: 'chocolat', nom: 'Chocolat et confiseries', emoji: '🍫' },
-    { id: 'biscuits', nom: 'Biscuits et gâteaux', emoji: '🍪' },
-    { id: 'boissons', nom: 'Boissons', emoji: '🧃', unite: 'ml' },
-    { id: 'cafe', nom: 'Café, thé, cacao', emoji: '☕' },
-    { id: 'aides', nom: 'Aides culinaires', emoji: '🥄' },
+  { id: 'epicerie', groupe: 'Cuisine', nom: 'Placard salé', emoji: '🥫', lieu: 'epicerie', mode: 'poids', unite: 'g', sous: [
+    { id: 'pates', nom: 'Pâtes', emoji: '🍝', rayon: 'Pâtes & riz' },
+    { id: 'riz', nom: 'Riz', emoji: '🍚', rayon: 'Pâtes & riz' },
+    { id: 'cereales', nom: 'Semoule et céréales', emoji: '🌾', rayon: 'Pâtes & riz' },
+    { id: 'legumineuses', nom: 'Légumineuses', emoji: '🫘', rayon: 'Épicerie salée' },
+    { id: 'conserves', nom: 'Conserves', emoji: '🥫', rayon: 'Épicerie salée' },
+    { id: 'sauces', nom: 'Sauces', emoji: '🍅', rayon: 'Épicerie salée' },
+    { id: 'condiments', nom: 'Moutarde et condiments', emoji: '🫙', rayon: 'Épicerie salée' },
+    { id: 'huiles', nom: 'Huiles', emoji: '🫒', unite: 'ml', rayon: 'Épicerie salée' },
+    { id: 'vinaigres', nom: 'Vinaigres', emoji: '🍶', unite: 'ml', rayon: 'Épicerie salée' },
+    { id: 'epices', nom: 'Épices et herbes séchées', emoji: '🌶️', rayon: 'Épicerie salée' },
+    { id: 'sel', nom: 'Sel et poivre', emoji: '🧂', rayon: 'Épicerie salée' },
+    { id: 'soupes', nom: 'Soupes et plats préparés', emoji: '🥣', unite: 'ml', rayon: 'Épicerie salée' },
+    { id: 'aides', nom: 'Aides culinaires', emoji: '🥄', rayon: 'Épicerie salée' },
+    { id: 'apero', nom: 'Apéro et snacks', emoji: '🥨', rayon: 'Épicerie salée' },
   ] },
-  { id: 'matieres', nom: 'Matières grasses et condiments', emoji: '🫒', lieu: 'epicerie', mode: 'poids', sous: [
-    { id: 'beurre', nom: 'Beurre', emoji: '🧈', lieu: 'frigo' },
-    { id: 'huiles', nom: 'Huiles', emoji: '🫒', unite: 'ml' },
-    { id: 'vinaigres', nom: 'Vinaigres', emoji: '🍶', unite: 'ml' },
-    { id: 'sel', nom: 'Sel et poivre', emoji: '🧂' },
-    { id: 'epices', nom: 'Épices et herbes', emoji: '🌶️' },
-    { id: 'condiments', nom: 'Moutarde et condiments', emoji: '🫙' },
+  { id: 'epicerie-sucree', groupe: 'Cuisine', nom: 'Placard sucré et pâtisserie', emoji: '🍯', lieu: 'epicerie', mode: 'poids', unite: 'g', sous: [
+    { id: 'patisserie-maison', nom: 'Pâtisserie (sucre, levure, arômes, décors)', emoji: '🧁', rayon: 'Épicerie sucrée' },
+    { id: 'farines', nom: 'Farines', emoji: '🫓', rayon: 'Épicerie salée' },
+    { id: 'chocolat', nom: 'Chocolat et cacao', emoji: '🍫', rayon: 'Épicerie sucrée' },
+    { id: 'petitdej', nom: 'Petit-déj (céréales, confiture, pâte à tartiner, café, thé)', emoji: '🥣', rayon: 'Épicerie sucrée' },
+    { id: 'biscuits', nom: 'Biscuits et gâteaux', emoji: '🍪', rayon: 'Épicerie sucrée' },
+    { id: 'secs', nom: 'Fruits secs et graines', emoji: '🥜', rayon: 'Épicerie sucrée' },
   ] },
-  // ----- Non alimentaire -----
-  { id: 'maison', nom: 'Entretien', emoji: '🧴', lieu: 'reserve', mode: 'poids', nonAlim: true, sous: [
-    { id: 'lessive', nom: 'Lessive et adoucissant', emoji: '🧺', unite: 'ml' },
-    { id: 'vaisselle', nom: 'Vaisselle', emoji: '🍽️', unite: 'ml' },
-    { id: 'nettoyants', nom: 'Nettoyants ménagers', emoji: '🧽', unite: 'ml' },
-    { id: 'papier', nom: 'Papier et essuie-tout', emoji: '🧻', mode: 'unite' },
-    { id: 'emballages', nom: 'Sacs et emballages', emoji: '🗑️', mode: 'unite' },
-    { id: 'maison-autres', nom: 'Piles, ampoules et divers', emoji: '🔋', mode: 'unite' },
+  { id: 'boulangerie', groupe: 'Cuisine', nom: 'Pain et viennoiseries', emoji: '🥖', lieu: 'epicerie', mode: 'unite', unite: 'g', sous: [
+    { id: 'pain', nom: 'Pains', emoji: '🥖', rayon: 'Boulangerie & pâtisserie' },
+    { id: 'viennoiseries', nom: 'Viennoiseries', emoji: '🥐', rayon: 'Boulangerie & pâtisserie' },
+    { id: 'biscottes', nom: 'Biscottes et pains grillés', emoji: '🍞', mode: 'poids', rayon: 'Boulangerie & pâtisserie' },
   ] },
-  { id: 'hygiene', nom: 'Hygiène', emoji: '🧼', lieu: 'reserve', mode: 'poids', nonAlim: true, sous: [
-    { id: 'corps', nom: 'Douche et savon', emoji: '🧼', unite: 'ml' },
-    { id: 'cheveux', nom: 'Cheveux', emoji: '🧴', unite: 'ml' },
-    { id: 'dents', nom: 'Dents', emoji: '🪥' },
-    { id: 'soins', nom: 'Soins et rasage', emoji: '🪒' },
+  { id: 'boissons-zone', groupe: 'Cuisine', nom: 'Boissons', emoji: '🥤', lieu: 'epicerie', mode: 'poids', unite: 'ml', sous: [
+    { id: 'eaux', nom: 'Eau', emoji: '💧', rayon: 'Boissons sans alcool' },
+    { id: 'sodas-jus', nom: 'Jus et sodas', emoji: '🧃', rayon: 'Boissons sans alcool' },
+    { id: 'sirops', nom: 'Sirops', emoji: '🧉', rayon: 'Boissons sans alcool' },
+    { id: 'bieres', nom: 'Alcools : bières et cidres', emoji: '🍺', rayon: 'Alcools' },
+    { id: 'vins', nom: 'Alcools : vins', emoji: '🍷', rayon: 'Alcools' },
+    { id: 'spiritueux', nom: 'Alcools : spiritueux et apéritifs', emoji: '🥃', rayon: 'Alcools' },
   ] },
-  { id: 'animaux', nom: 'Animaux', emoji: '🐾', lieu: 'reserve', mode: 'poids', nonAlim: true, sous: [
-    { id: 'chien', nom: 'Chien', emoji: '🐕' },
-    { id: 'chat', nom: 'Chat', emoji: '🐈' },
-    { id: 'animaux-soins', nom: 'Soins et accessoires', emoji: '🦴', mode: 'unite' },
+  { id: 'surgeles', groupe: 'Cuisine', nom: 'Congélateur (produits surgelés)', emoji: '❄️', lieu: 'congel', mode: 'poids', unite: 'g', sous: [
+    { id: 'surg-legumes', nom: 'Légumes surgelés', emoji: '🥦', rayon: 'Surgelés' },
+    { id: 'surg-fruits', nom: 'Fruits surgelés', emoji: '🍓', rayon: 'Surgelés' },
+    { id: 'surg-frites', nom: 'Frites et pommes de terre', emoji: '🍟', rayon: 'Surgelés' },
+    { id: 'surg-pizzas', nom: 'Pizzas et snacks', emoji: '🍕', mode: 'unite', rayon: 'Surgelés' },
+    { id: 'glaces', nom: 'Glaces et desserts', emoji: '🍦', unite: 'ml', rayon: 'Surgelés' },
+  ] },
+  // ===== MAISON =====
+  { id: 'hygiene', groupe: 'Maison', nom: 'Salle de bain', emoji: '🧼', lieu: 'reserve', mode: 'poids', unite: 'g', nonAlim: true, sous: [
+    { id: 'cheveux', nom: 'Cheveux', emoji: '🧴', unite: 'ml', rayon: 'Hygiène & beauté' },
+    { id: 'corps', nom: 'Corps (gel douche, déodorant)', emoji: '🧼', unite: 'ml', rayon: 'Hygiène & beauté' },
+    { id: 'dents', nom: 'Dentaire', emoji: '🪥', rayon: 'Hygiène & beauté' },
+    { id: 'soins', nom: 'Visage et soins', emoji: '🧴', rayon: 'Hygiène & beauté' },
+    { id: 'maquillage', nom: 'Maquillage', emoji: '💄', mode: 'unite', rayon: 'Hygiène & beauté' },
+    { id: 'rasage', nom: 'Rasage et épilation', emoji: '🪒', mode: 'unite', rayon: 'Hygiène & beauté' },
+    { id: 'feminine', nom: 'Hygiène féminine', emoji: '🌸', mode: 'unite', rayon: 'Hygiène & beauté' },
+    { id: 'cotons', nom: 'Cotons et accessoires', emoji: '☁️', mode: 'unite', rayon: 'Hygiène & beauté' },
+  ] },
+  { id: 'maison', groupe: 'Maison', nom: 'Entretien et buanderie', emoji: '🧴', lieu: 'reserve', mode: 'poids', unite: 'g', nonAlim: true, sous: [
+    { id: 'lessive', nom: 'Lessive et adoucissant', emoji: '🧺', unite: 'ml', rayon: 'Entretien & maison' },
+    { id: 'vaisselle', nom: 'Vaisselle', emoji: '🍽️', unite: 'ml', rayon: 'Entretien & maison' },
+    { id: 'nettoyants', nom: 'Nettoyants ménagers', emoji: '🧽', unite: 'ml', rayon: 'Entretien & maison' },
+    { id: 'papier', nom: 'Papier (PQ, essuie-tout)', emoji: '🧻', mode: 'unite', rayon: 'Entretien & maison' },
+    { id: 'emballages', nom: 'Sacs poubelle et emballages', emoji: '🗑️', mode: 'unite', rayon: 'Entretien & maison' },
+    { id: 'eponges', nom: 'Éponges et chiffons', emoji: '🧽', mode: 'unite', rayon: 'Entretien & maison' },
+  ] },
+  { id: 'pharmacie', groupe: 'Maison', nom: 'Pharmacie', emoji: '💊', lieu: 'reserve', mode: 'unite', unite: 'g', perissable: true, nonAlim: true, sous: [
+    { id: 'medicaments', nom: 'Médicaments courants', emoji: '💊', rayon: 'Hygiène & beauté' },
+    { id: 'pansements', nom: 'Pansements et soins', emoji: '🩹', rayon: 'Hygiène & beauté' },
+    { id: 'desinfection', nom: 'Désinfection et premiers secours', emoji: '🧴', mode: 'poids', unite: 'ml', rayon: 'Hygiène & beauté' },
+    { id: 'materiel', nom: 'Matériel (thermomètre, compresses)', emoji: '🌡️', rayon: 'Hygiène & beauté' },
+    { id: 'vitamines', nom: 'Vitamines et compléments', emoji: '💊', rayon: 'Hygiène & beauté' },
+  ] },
+  { id: 'bricolage', groupe: 'Maison', nom: 'Bricolage et dépannage', emoji: '🧰', lieu: 'reserve', mode: 'unite', unite: 'g', nonAlim: true, sous: [
+    { id: 'piles', nom: 'Piles et ampoules', emoji: '🔋', rayon: 'Entretien & maison' },
+    { id: 'colle', nom: 'Colle et scotch', emoji: '📎', rayon: 'Entretien & maison' },
+    { id: 'outils', nom: 'Outils de base', emoji: '🔧', rayon: 'Entretien & maison' },
+    { id: 'maison-autres', nom: 'Divers', emoji: '📦', rayon: 'Entretien & maison' },
+  ] },
+  // ===== ANIMAUX =====
+  { id: 'animaux', groupe: 'Animaux', nom: 'Ross (animaux)', emoji: '🐾', lieu: 'reserve', mode: 'poids', unite: 'g', nonAlim: true, sous: [
+    { id: 'chien', nom: 'Alimentation (croquettes, pâtée)', emoji: '🐕', rayon: 'Animaux' },
+    { id: 'friandises', nom: 'Friandises', emoji: '🦴', rayon: 'Animaux' },
+    { id: 'animaux-soins', nom: 'Soins et antiparasitaires', emoji: '🦴', mode: 'unite', rayon: 'Animaux' },
+    { id: 'jouets', nom: 'Jouets et accessoires', emoji: '🎾', mode: 'unite', rayon: 'Animaux' },
+    { id: 'chat', nom: 'Chat (si besoin)', emoji: '🐈', rayon: 'Animaux' },
   ] },
 ];
 
@@ -168,7 +212,7 @@ export function poidsUnitaireFor(nom, cat2Id) {
   const n = norm(nom);
   for (const [k, g] of POIDS_UNITAIRES) if (n.includes(norm(k))) return g;
   const c = cat2(cat2Id)?.parent?.id;
-  if (c === 'viandes') return 150;
+  if (c === 'viandes' || c === 'poissons') return 150;
   if (c === 'fruits' || c === 'legumes') return 150;
   return 100;
 }

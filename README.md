@@ -2,6 +2,14 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 7 : refonte des catégories (v8)
+
+- Nouvelle arborescence : 3 grands groupes (Cuisine, Maison, Animaux), 16 familles, 99 sous-catégories (fichier de référence : `js/categories.js`).
+- Migration automatique au premier lancement : chaque denrée passe de son ancienne sous-catégorie à la nouvelle selon `js/migration.js` (règles par mots-clés du nom), puis est marquée `catV: 8`. Une denrée dont le nom contient « surgelé » ou « congelé » passe au congélateur.
+- Corrections apportées à la proposition : laits végétaux rangés dans Lait, alcools saisis au contenant (6 × 75 cl), mot-clé « eau » réservé aux noms qui commencent par « Eau ».
+- Référentiel, catégories des codes-barres (Open Food Facts) et icônes des catégories recalés sur la v8.
+- L'entrée de stock et l'écran Stock affichent les grands groupes en titres.
+
 ## Lot 6
 
 - L'écran Stock s'ouvre sur le filtre **Frigo**.
@@ -102,7 +110,8 @@ js/app.js             écrans et interactions
 js/store.js           données : modèle de stock, lots, entrées, Firebase / local
 js/foyer.js           foyer partagé : création, code, adhésion, fusion des stocks
 js/notifs.js          abonnement aux notifications et envoi via le relais
-js/categories.js      arbre des catégories, lieux, émojis, poids moyens par unité
+js/categories.js      arbre des catégories (v8), lieux, émojis, poids moyens par unité
+js/migration.js       table de correspondance des catégories v6 → v8
 js/off.js             identification EAN via Open Food Facts
 js/referentiel.js     recherche dans le référentiel de denrées
 js/ticket.js          lecture (OCR) et interprétation des tickets de caisse

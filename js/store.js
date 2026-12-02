@@ -1,6 +1,6 @@
 // Couche de données : même API en mode local (localStorage) et en mode Firebase (Firestore, hors-ligne natif)
 import { uid, clean } from './util.js';
-import { defaultsFor } from './categories.js';
+import { defaultsFor, VERSION_CATEGORIES } from './categories.js';
 
 const COLS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles'];
 export const cleLibelle = (l) => l.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 120) || '_';
@@ -105,7 +105,7 @@ export const store = {
   // ----- Écriture -----
   saveDenree(id, d) {
     id ||= uid();
-    this.backend.commit([{ type: 'set', col: 'denrees', id, data: clean(d) }]);
+    this.backend.commit([{ type: 'set', col: 'denrees', id, data: clean({ ...d, catV: d.catV ?? VERSION_CATEGORIES }) }]);
     return id;
   },
 
@@ -141,7 +141,7 @@ export const store = {
         if (crees.has(cle)) ({ id: denreeId, d } = crees.get(cle));
         else {
           denreeId = uid();
-          d = clean({ ...lg.nouvelleDenree, lieu: lg.lieu, creeLe: now });
+          d = clean({ ...lg.nouvelleDenree, lieu: lg.lieu, creeLe: now, catV: VERSION_CATEGORIES });
           crees.set(cle, { id: denreeId, d });
           ops.push({ type: 'set', col: 'denrees', id: denreeId, data: d });
         }

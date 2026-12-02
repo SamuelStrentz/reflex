@@ -1,5 +1,6 @@
 import { store, agreger, cleLibelle } from './store.js';
-import { CATEGORIES, LIEUX, cat1, cat2, lieu, defaultsFor, emojiFor, poidsUnitaireFor, norm } from './categories.js';
+import { CATEGORIES, LIEUX, VERSION_CATEGORIES, cat1, cat2, lieu, defaultsFor, emojiFor, poidsUnitaireFor, norm } from './categories.js';
+import { migrerCat2, estSurgele } from './migration.js';
 import { $, $$, esc, fmtQte, fmtPrix, fmtDate, joursAvant, parseNum, num, vibrate } from './util.js';
 import { lookupOFF } from './off.js';
 import { loadRef, searchRef, refAt, refByCode, refData } from './referentiel.js';
@@ -10,7 +11,7 @@ import { firebaseConfig } from './firebase-config.js';
 import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
 import * as notifs from './notifs.js';
 
-const VERSION = '6.0.0';
+const VERSION = '7.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
@@ -87,6 +88,7 @@ function fixerIcone(id, f) {
   delete n.iconeDoute;
   store.saveDenree(id, n);
 }
+const GROUPES = [...new Set(CATEGORIES.map((c) => c.groupe))];
 const chemin = (c2) => { const s = cat2(c2); return s ? `${s.parent.nom} › ${s.nom}` : 'Sans catégorie'; };
 
 function syncPill() {
@@ -136,9 +138,11 @@ const VIEWS = {
       const ordre = new Map(); CATEGORIES.forEach((c, i) => c.sous.forEach((s, j) => ordre.set(s.id, i * 100 + j)));
       items.sort((a, b) => (ordre.get(a.denree.cat2) ?? 9999) - (ordre.get(b.denree.cat2) ?? 9999) || a.denree.nom.localeCompare(b.denree.nom, 'fr'));
       let html = '';
-      for (const c of [...CATEGORIES, { id: null, nom: 'Sans catégorie', emoji: '📦' }]) {
+      let groupe = null;
+      for (const c of [...CATEGORIES, { id: null, nom: 'Sans catégorie', emoji: '📦', groupe: 'Autres' }]) {
         const sub = items.filter((s) => (cat2(s.denree.cat2)?.parent.id ?? null) === c.id);
         if (!sub.length) continue;
+        if (c.groupe !== groupe) { groupe = c.groupe; html += `<div class="groupe-titre">${groupe}</div>`; }
         html += `<div class="section"><h3>${picCat(c.id, c.id, c.emoji)} ${c.nom}</h3><div class="grid">${sub.map(tileStock).join('')}</div></div>`;
       }
       setHTML($('#stock-list'), html);
@@ -320,7 +324,7 @@ const VIEWS = {
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 6<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 7<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
     },
   },
 
@@ -889,7 +893,7 @@ function renderPicker() {
 
   let html = '';
   if (pk.q) html = pickerSearch(pk.q);
-  else if (!c1) html = `<div class="grid big">${CATEGORIES.map((c) => `<button class="tile cat" data-c1="${c.id}"><div class="jar"><span class="emo">${picCat(c.id, c.id, c.emoji)}</span></div><div class="nm">${c.nom}</div></button>`).join('')}</div>`;
+  else if (!c1) html = GROUPES.map((g) => `<div class="group-title groupe">${g}</div><div class="grid big">${CATEGORIES.filter((c) => c.groupe === g).map((c) => `<button class="tile cat" data-c1="${c.id}"><div class="jar"><span class="emo">${picCat(c.id, c.id, c.emoji)}</span></div><div class="nm">${c.nom}</div></button>`).join('')}</div>`).join('');
   else if (!c2) html = `<div class="grid big">${cat1(c1).sous.map((s) => {
     const n = [...store.denrees.values()].filter((d) => d.cat2 === s.id).length;
     return `<button class="tile cat" data-c2="${s.id}"><div class="jar"><span class="emo">${picCat(s.id, c1, s.emoji)}</span></div><div><div class="nm">${s.nom}</div>${n ? `<div class="qt">${n} denrée${n > 1 ? 's' : ''}</div>` : ''}</div></button>`;
@@ -1777,11 +1781,18 @@ function migrerCategories() {
   if (categoriesMigrees || !store.denrees.size) return;
   categoriesMigrees = true;
   for (const [id, d] of store.denrees) {
+    if ((d.catV || 0) >= VERSION_CATEGORIES) continue;
     const n = norm(d.nom);
-    let c2 = null;
-    if (d.cat2 === 'boeuf' && /\bveau/.test(n)) c2 = 'veau';
-    if (d.cat2 === 'volaille' && /\b(poulet|chapon|poule)\b/.test(n)) c2 = 'poulet';
-    if (c2) store.saveDenree(id, { ...d, cat2: c2 });
+    let c2 = d.cat2;
+    // lot 3 (anciennes versions) : bœuf/veau et poulet/autres volailles
+    if (c2 === 'boeuf' && /\bveau/.test(n)) c2 = 'veau';
+    if (c2 === 'volaille' && /\b(poulet|chapon|poule)\b/.test(n)) c2 = 'poulet';
+    // v8 : nouvelle arborescence (table de correspondance)
+    c2 = migrerCat2(c2, d.nom) || c2;
+    const nd = { ...d, cat2: c2, catV: VERSION_CATEGORIES, emoji: emojiFor(d.nom, c2) };
+    if (estSurgele(d.nom)) nd.lieu = 'congel';
+    if (nd.iconeAuto !== false && c2 !== d.cat2) { delete nd.iconeDoute; if (iconesPretes()) avecIcone(nd, true); else delete nd.icone; }
+    store.saveDenree(id, nd);
   }
 }
 

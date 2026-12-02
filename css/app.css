@@ -302,3 +302,7 @@ h1, h2, h3 { margin: 0; }
 .ico-q { display: inline-grid; place-items: center; border-radius: 30%; background: #fff4e6; color: #b8650f; font-weight: 800; border: 2px dashed #e9a25a; font-size: .8em; line-height: 1; }
 .jar .emo .ico-q { width: 46px; height: 46px; font-size: 24px; }
 .ico-btn { padding: 0; border-radius: 12px; }
+/* ---------- Grands groupes (v8) ---------- */
+.group-title.groupe { font-size: 13px; color: var(--nuit); margin: 14px 2px 8px; letter-spacing: .1em; }
+.group-title.groupe:first-child { margin-top: 2px; }
+.groupe-titre { margin: 18px 16px 0; font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--nuit); border-bottom: 2px solid var(--nuit-soft); padding-bottom: 4px; }

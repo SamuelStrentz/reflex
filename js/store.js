@@ -2,6 +2,7 @@
 import { uid, clean } from './util.js';
 import { defaultsFor, VERSION_CATEGORIES } from './categories.js';
 import { aliasDe, abreviationsDe } from './ticket.js';
+import { dlcDe, suivreLot } from './conservation.js';
 import { marquesDans, marqueDuProduit, marqueIgnoree } from './marques.js';
 
 const COLS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles', 'abreviations', 'marques'];
@@ -253,7 +254,8 @@ export const store = {
 
   // Sortie de stock : on puise d'abord dans le contenant entamé, puis par DLC, puis par ancienneté
   sortie(denreeId, qte, type = 'sortie', motif) {
-    const lots = this.lotsDe(denreeId).filter((l) => l.qte > 1e-6 && !l.entame).sort(ordreConso);
+    const dd = this.denrees.get(denreeId);
+    const lots = this.lotsDe(denreeId).filter((l) => l.qte > 1e-6 && !l.entame).sort((a, b) => ordreConso(a, b, dd));
     let reste = qte;
     const ops = [];
     let pris = 0;
@@ -263,7 +265,7 @@ export const store = {
       reste -= p; pris += p;
       const q = round(l.qte - p);
       if (q <= 1e-6) ops.push({ type: 'del', col: 'lots', id: l.id });
-      else { const { id, ...data } = l; ops.push({ type: 'set', col: 'lots', id, data: { ...data, qte: q } }); }
+      else { const { id, ...data } = l; ops.push({ type: 'set', col: 'lots', id, data: suivreLot(data, { ...data, qte: q }) }); }
     }
     if (!pris) return 0;
     const d = this.denrees.get(denreeId);
@@ -323,7 +325,19 @@ export const store = {
     this.backend.commit(ops);
   },
 
-  setLot(id, data) { this.backend.commit([{ type: 'set', col: 'lots', id, data: clean(data) }]); },
+  setLot(id, data, { etatManuel } = {}) {
+    const l = suivreLot(this.lots.get(id), data);
+    if (etatManuel) { if (data.ouvertLe) l.ouvertLe = data.ouvertLe; else delete l.ouvertLe; }
+    this.backend.commit([{ type: 'set', col: 'lots', id, data: clean(l) }]);
+  },
+  // Ouvrir / refermer un lot à la main (état utilisé pour la date automatique)
+  ouvrirLot(id, ouvert) {
+    const l = this.lots.get(id); if (!l) return;
+    const data = { ...l };
+    if (ouvert) data.ouvertLe ||= new Date().toISOString(); else delete data.ouvertLe;
+    this.backend.commit([{ type: 'set', col: 'lots', id, data }]);
+  },
+  dlcLot(l) { return dlcDe(l, this.denrees.get(l.denreeId)); },
   deleteLot(id) {
     const l = this.lots.get(id);
     const ops = [{ type: 'del', col: 'lots', id }];
@@ -342,7 +356,7 @@ export const store = {
   // Déplace tous les lots d'une denrée vers un autre lieu
   deplacer(denreeId, lieu) {
     const ops = [];
-    for (const [id, l] of this.lots) if (l.denreeId === denreeId && l.lieu !== lieu) ops.push({ type: 'set', col: 'lots', id, data: { ...l, lieu } });
+    for (const [id, l] of this.lots) if (l.denreeId === denreeId && l.lieu !== lieu) ops.push({ type: 'set', col: 'lots', id, data: suivreLot(l, { ...l, lieu }) });
     if (ops.length) this.backend.commit(ops);
     return ops.length;
   },
@@ -382,9 +396,11 @@ export const store = {
     const t = new Date(); t.setHours(0, 0, 0, 0);
     const out = [];
     for (const [id, l] of this.lots) {
-      if (!l.dlc || l.qte <= 1e-6) continue;
-      const j = Math.round((new Date(l.dlc + 'T00:00:00') - t) / 86400000);
-      if (j <= jours) out.push({ id, ...l, jours: j });
+      if (l.qte <= 1e-6) continue;
+      const x = this.dlcLot(l);
+      if (!x) continue;
+      const j = Math.round((new Date(x.date + 'T00:00:00') - t) / 86400000);
+      if (j <= jours) out.push({ id, ...l, dlc: x.date, dlcInfo: x, jours: j });
     }
     return out.sort((a, b) => a.jours - b.jours);
   },
@@ -422,12 +438,13 @@ function partiel(l) {
   return (l.qte % l.contenance) > 1e-6;
 }
 
-function ordreConso(a, b) {
+function ordreConso(a, b, d) {
   const pa = partiel(a) ? 0 : 1, pb = partiel(b) ? 0 : 1;
   if (pa !== pb) return pa - pb;
-  if (a.dlc && b.dlc && a.dlc !== b.dlc) return a.dlc.localeCompare(b.dlc);
-  if (a.dlc && !b.dlc) return -1;
-  if (!a.dlc && b.dlc) return 1;
+  const da = dlcDe(a, d)?.date, db = dlcDe(b, d)?.date;
+  if (da && db && da !== db) return da.localeCompare(db);
+  if (da && !db) return -1;
+  if (!da && db) return 1;
   return (a.dateEntree || '').localeCompare(b.dateEntree || '');
 }
 
@@ -436,7 +453,6 @@ export function agreger(d, tous) {
   const entames = tous.filter((l) => l.entame).length;
   const lots = tous.filter((l) => !l.entame);
   const total = round(lots.reduce((s, l) => s + l.qte, 0));
-  const dlcs = lots.map((l) => l.dlc).filter(Boolean).sort();
   let nbContenants = 0, jauge = 0;
   if (unite === 'u') {
     const init = lots.reduce((s, l) => s + l.qteInit, 0);
@@ -452,7 +468,7 @@ export function agreger(d, tous) {
     jauge = minFrac ?? (total > 0 ? 1 : 0);
   }
   const contenances = [...new Set(lots.map((l) => l.contenance))];
-  const dlcTous = tous.map((l) => l.dlc).filter(Boolean).sort();
+  const dlcTous = tous.map((l) => dlcDe(l, d)).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date));
   if (!lots.length && entames) jauge = 0.5;
-  return { unite, total, nbContenants: nbContenants + (unite === 'u' ? 0 : entames), entames, jauge: Math.max(0, Math.min(1, jauge)), dlcMin: dlcTous[0] || null, contenance: contenances.length === 1 ? contenances[0] : null };
+  return { unite, total, nbContenants: nbContenants + (unite === 'u' ? 0 : entames), entames, jauge: Math.max(0, Math.min(1, jauge)), dlcMin: dlcTous[0]?.date || null, dlcType: dlcTous[0]?.type || null, contenance: contenances.length === 1 ? contenances[0] : null };
 }

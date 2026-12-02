@@ -2,6 +2,13 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 10 : dates automatiques (DLC, DDM, DCR)
+
+- **Calcul automatique** (`js/conservation.js`) : chaque sous-catégorie a une durée de conservation selon le lieu (frigo, congélateur, placard) et l'état (fermé, ouvert, décongelé), affinée par le nom pour une vingtaine de cas (viande hachée, lait UHT ou frais, fromages à pâte dure, râpé, jambon, saucisson, pain de mie, confiture, café, pommes de terre…). Type affiché : DLC (périssables), DDM (épicerie, boissons, surgelés) ou DCR (produits bruts, pain, œufs, restes). Pas de date pour le sel, le sucre, le miel, le vinaigre, les spiritueux et le non alimentaire.
+- **Ce qui fait bouger la date** : la date d'entrée ; l'ouverture (première sortie partielle d'un contenant, case « Déjà entamé » ou état « Ouvert » dans la fiche du lot) ; le passage au congélateur (compté depuis la congélation) ; la sortie du congélateur (durée « décongelé »). Un contenant redevenu plein est considéré comme refermé.
+- **La date saisie à la main prévaut toujours.** Les dates automatiques sont marquées « ≈ » et « auto » ; elles alimentent les alertes « à consommer vite », la pastille du stock et l'ordre de consommation des lots.
+- Réglage **Dates automatiques** (activé par défaut) dans *Réglages*, propre à chaque téléphone.
+
 ## Lot 9 : marques et courses simplifiées
 
 - **Base commune de marques** (`js/marques.js`, ~380 marques courantes en France) : marque → produit typique et sous-catégorie (Barilla → spaghetti, Badoit/Perrier → eau gazeuse, Lactel → lait, Skip → lessive, Doliprane → paracétamol…). Les marques de distributeur (Carrefour, Reflets de France, Marque Repère…) sont simplement retirées du libellé.
@@ -130,6 +137,7 @@ js/off.js             identification EAN via Open Food Facts
 js/referentiel.js     recherche dans le référentiel de denrées
 js/ticket.js          lecture (OCR) et interprétation des tickets de caisse
 js/marques.js         base commune de marques et détection dans les libellés
+js/conservation.js    durées de conservation et dates automatiques (DLC, DDM, DCR)
 js/scanner.js         caméra : BarcodeDetector natif, sinon ZXing
 js/vendor/zxing.min.js  lecteur de codes-barres (Apache 2.0)
 data/referentiel.json 1 780 denrées (Ciqual 2025 simplifiée + courantes + non alimentaire)
@@ -149,7 +157,7 @@ js/icones.js          association automatique denrée → icône, recherche d'ic
 | Collection | Contenu |
 |---|---|
 | `denrees` | nom, `cat2`, `mode` (`poids` = au contenant, `unite`), `unite` (g/ml), `poidsUnitaire`, `lieu` par défaut, `seuil`, `ciqual`, `alias` (autres écritures vues sur les tickets) |
-| `lots` | un lot par ligne d'entrée : `denreeId`, `lieu`, `contenance`, `qteInit`, `qte` restante, `dlc`, `prix`, `entreeId` |
+| `lots` | un lot par ligne d'entrée : `denreeId`, `lieu`, `contenance`, `qteInit`, `qte` restante, `dlc` (saisie), `prix`, `entreeId`, `ouvertLe`, `lieuDepuis`, `decongele` (suivi pour les dates automatiques) |
 | `entrees` | date, lignes (copie figée), total, magasin |
 | `eans` | code EAN → `denreeId`, contenance ou nombre d'unités, nom du produit |
 | `mouvements` | journal : entrée, sortie, correction, perte avec motif (pour les stats) |

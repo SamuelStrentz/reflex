@@ -13,14 +13,15 @@ Toutes les idées évoquées, rangées par lot. On pioche dedans au fil des vers
 - Lot 7 : refonte des catégories (v8, 3 groupes, 16 familles, 99 sous-catégories) avec migration automatique.
 - Lot 6 : vue Frigo par défaut, notifications d'entrée de stock entre membres du foyer, icône « ? » quand le choix est douteux.
 - Lot 9 : base commune de marques et marques apprises (tickets, scans), courses réduites aux manquants à cocher.
+- Lot 10 : dates automatiques (DLC, DDM, DCR) selon la denrée, le lieu et l'état, désactivables dans les réglages.
 
-## Lot 10 : interconnexion avec Marendon
+## Lot 11 : interconnexion avec Marendon
 - Table de correspondance aliment Marendon ↔ denrée Reflex, remplie au fil de l'eau (proposition la première fois, mémorisée ensuite). Le code Ciqual, déjà stocké sur les denrées issues du référentiel, sert de premier rapprochement automatique.
 - Décrémentation sur la recette du cuisinier uniquement : la part partagée à l'autre ne décrémente pas, sinon double comptage.
 - On décrémente les quantités crues de base (2 carottes = 2 carottes, cuites ou non).
 - Synchro automatique quotidienne (au premier lancement de la journée, une PWA ne tournant pas en tâche de fond) + synchro à chaque saisie manuelle.
 
-## Lot 11 : version PC et statistiques
+## Lot 12 : version PC et statistiques
 - Même base, mise en page grand écran : tableaux, filtres, édition en masse du catalogue.
 - Statistiques depuis le journal `mouvements` : fréquence de consommation par denrée, durée de vie moyenne d'un contenant, évolution du stock, dépenses par catégorie, par mois et par magasin, taux de perte.
 

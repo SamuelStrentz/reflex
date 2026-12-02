@@ -6,17 +6,19 @@ import { lookupOFF } from './off.js';
 import { loadRef, searchRef, refAt, refByCode, refData } from './referentiel.js';
 import { loadIcones, iconesPretes, trouverIcone, evaluerIcone, iconeCategorie, urlIcone, chercherIcones } from './icones.js';
 import { lireTicket, interpreterTicket, preparerCandidats, trouverDenree, setAbreviations, nettoyerLibelle } from './ticket.js';
+import { setDlcAuto, dlcAuto, regleDe, estOuvert } from './conservation.js';
 import { setMarquesApprises, cleMarque, nombreMarquesBase, marqueBase, marqueIgnoree } from './marques.js';
 import { scanner } from './scanner.js';
 import { firebaseConfig } from './firebase-config.js';
 import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
 import * as notifs from './notifs.js';
 
-const VERSION = '9.0.0';
+const VERSION = '10.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
-const prefs = loadJSON('reflex.prefs', { relance: true, express: false });
+const prefs = { dlcAuto: true, ...loadJSON('reflex.prefs', { relance: true, express: false }) };
+setDlcAuto(prefs.dlcAuto);
 const savePrefs = () => localStorage.setItem('reflex.prefs', JSON.stringify(prefs));
 // Panier de l'entrée en cours : en mémoire uniquement (pas de brouillon)
 let draft = { lignes: [] };
@@ -93,6 +95,9 @@ function fixerIcone(id, f) {
 }
 // Une denrée correspond à une recherche par son nom ou par l'un de ses alias
 const nomMarque = (cle) => cle.replace(/(^|\s)([a-z])/g, (_, a, b) => a + b.toUpperCase());
+// « DLC 12 déc. » (saisie) ou « DLC ≈ 12 déc. » (automatique)
+const fmtDlc = (iso) => fmtDate(iso, (new Date(iso) - Date.now()) / 864e5 > 300 ? { day: 'numeric', month: 'short', year: 'numeric' } : undefined);
+const texteDlc = (x, court) => !x ? '' : `${x.type} ${x.manuel ? '' : '≈ '}${fmtDlc(x.date)}${x.manuel || court ? '' : ` <span class="auto">auto · ${x.etat}</span>`}`;
 const correspondA = (d, nq) => norm(d.nom).includes(nq) || (d.alias || []).some((a) => a.includes(nq));
 const GROUPES = [...new Set(CATEGORIES.map((c) => c.groupe))];
 const chemin = (c2) => { const s = cat2(c2); return s ? `${s.parent.nom} › ${s.nom}` : 'Sans catégorie'; };
@@ -275,6 +280,7 @@ const VIEWS = {
         const a = b.dataset.act;
         if (a === 'catalogue') { ui.sub = 'catalogue'; ui.catQ = ''; render(); }
         if (a === 'relance' || a === 'express') { prefs[a] = !prefs[a]; savePrefs(); VIEWS.reglages.update(); }
+        if (a === 'dlcauto') { prefs.dlcAuto = !prefs.dlcAuto; savePrefs(); setDlcAuto(prefs.dlcAuto); render(); toast(prefs.dlcAuto ? 'Dates automatiques activées' : 'Dates automatiques désactivées'); }
         if (a === 'export') exporter();
         if (a === 'partager') partagerCode();
         if (a === 'rejoindre') rejoindreSheet();
@@ -318,12 +324,13 @@ const VIEWS = {
         <div class="set-title">Saisie</div>
         <div class="set">
           <button data-act="relance"><span class="t">Scan en rafale<small>Relance le scanner après chaque article scanné</small></span>${sw(prefs.relance)}</button>
+          <button data-act="dlcauto"><span class="t">Dates automatiques<small>DLC, DDM ou DCR estimée selon la denrée, le lieu (frigo, congélateur, placard) et l'état (fermé, ouvert, décongelé). Une date saisie à la main prévaut toujours.</small></span>${sw(prefs.dlcAuto)}</button>
           <button data-act="express"><span class="t">Ajout express<small>Un produit déjà connu s'ajoute directement, sans fiche (prix et DLC modifiables dans le panier)</small></span>${sw(prefs.express)}</button>
         </div>
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 9<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 10<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
     },
   },
 
@@ -408,7 +415,8 @@ function tileStock(s) {
   const pct = Math.round(s.jauge * 100);
   const badge = s.unite !== 'u' && s.nbContenants > 1 ? `×${s.nbContenants}` : '';
   const j = joursAvant(s.dlcMin);
-  const dlc = j !== null && j <= 3 ? `<span class="dlc">${j < 0 ? 'Périmé' : j === 0 ? 'DLC aujourd\'hui' : `DLC J-${j}`}</span>` : '';
+  const ty = s.dlcType || 'DLC';
+  const dlc = j !== null && j <= 3 ? `<span class="dlc">${j < 0 ? (ty === 'DLC' ? 'Périmé' : `${ty} passée`) : j === 0 ? `${ty} aujourd'hui` : `${ty} J-${j}`}</span>` : '';
   return `<button class="tile" data-den="${s.id}"><div class="jar"><div class="fill ${!s.total && s.entames ? 'unk' : s.jauge < 0.25 ? 'low' : ''}" style="height:${pct}%"></div>
     <span class="emo">${emo(d)}</span>${badge ? `<span class="badge">${badge}</span>` : ''}</div>
     <div class="nm">${esc(d.nom)}</div><div class="qt">${s.total ? fmtQte(s.total, s.unite) + (s.entames ? ' + entamé' : '') : 'Entamé'}</div>${dlc}${manquantsIds.has(s.id) ? '<span class="manq">Sous le seuil</span>' : ''}</button>`;
@@ -544,7 +552,7 @@ function openStock(id) {
     const draw = () => {
       const d = store.denrees.get(id);
       if (!d) return s.close();
-      const lots = store.lotsDe(id).filter((l) => l.qte > 1e-6).sort((a, b) => (a.dlc || '9').localeCompare(b.dlc || '9') || (a.dateEntree || '').localeCompare(b.dateEntree || ''));
+      const lots = store.lotsDe(id).filter((l) => l.qte > 1e-6).map((l) => ({ ...l, dx: store.dlcLot(l) })).sort((a, b) => (a.dx?.date || '9').localeCompare(b.dx?.date || '9') || (a.dateEntree || '').localeCompare(b.dateEntree || ''));
       const a = agreger(d, lots);
       const u = a.unite;
       const base = a.contenance || lots[0]?.contenance || d.contenanceDefaut || 500;
@@ -562,10 +570,10 @@ function openStock(id) {
           <div class="row" style="margin-top:10px"><div class="unit-in grow"><input id="out-q" inputmode="decimal" placeholder="Quantité"><span style="align-self:center;color:var(--mute)">${u}</span></div><button class="btn primary" data-out-custom>Retirer</button></div>` : ''}
           <button class="link" data-fini style="margin-top:10px">Tout est fini</button></div>
         <div class="card"><div class="row" style="margin-bottom:6px"><h4 class="grow" style="margin:0">Lots</h4><button class="link" data-move>Tout déplacer</button></div>${lots.map((l) => {
-          if (l.entame) return `<div class="lot"><span class="mini-jar unk"><i style="height:50%"></i></span><span class="t">Entamé · quantité inconnue<small>${lieu(l.lieu).emoji} ${lieu(l.lieu).court}${l.dlc ? ' · DLC ' + fmtDate(l.dlc) : ''} · entré le ${fmtDate(l.dateEntree)}</small></span><button class="chip small" data-finlot="${l.id}">Terminé</button></div>`;
+          if (l.entame) return `<div class="lot"><span class="mini-jar unk"><i style="height:50%"></i></span><span class="t">Entamé · quantité inconnue<small>${lieu(l.lieu).emoji} ${lieu(l.lieu).court}${l.dx ? ' · ' + texteDlc(l.dx) : ''} · entré le ${fmtDate(l.dateEntree)}</small></span><button class="chip small" data-finlot="${l.id}">Terminé</button></div>`;
           const pct = Math.round((u === 'u' ? l.qte / l.qteInit : ((l.qte % l.contenance) || l.contenance) / l.contenance) * 100);
-          const j = joursAvant(l.dlc);
-          const dlc = l.dlc ? ` · DLC ${fmtDate(l.dlc)}${j !== null && j <= 3 ? ` <b style="color:var(--bad)">(${j < 0 ? 'périmé' : 'J-' + j})</b>` : ''}` : '';
+          const j = joursAvant(l.dx?.date);
+          const dlc = l.dx ? ` · ${texteDlc(l.dx)}${j !== null && j <= 3 ? ` <b style="color:var(--bad)">(${j < 0 ? 'dépassée' : 'J-' + j})</b>` : ''}` : '';
           const desc = u === 'u' ? `${fmtQte(l.qte, 'u')} sur ${num(l.qteInit, 1)}` : `${fmtQte(l.qte, u)} · ${Math.ceil(l.qte / l.contenance - 1e-6)} × ${fmtQte(l.contenance, u)}`;
           return `<button class="lot" data-lot="${l.id}"><span class="mini-jar"><i style="height:${pct}%"></i></span><span class="t">${desc}<small>${lieu(l.lieu).emoji} ${lieu(l.lieu).court}${dlc} · entré le ${fmtDate(l.dateEntree)}${l.prix ? ' · ' + fmtPrix(l.prix) : ''}</small></span><span>›</span></button>`;
         }).join('')}</div>` : ''}
@@ -648,15 +656,15 @@ function dlcSheet() {
   openSheet((s) => {
     const draw = () => {
       const al = store.alertesDlc(7);
-      if (!al.length) { s.el.innerHTML = '<div class="sheet-head"><span class="e">✅</span><div><h2>Rien ne presse</h2><small>Aucune DLC dans les 7 prochains jours</small></div></div>'; return; }
-      const grp = [['Périmés', (j) => j < 0], ['Aujourd\'hui et demain', (j) => j >= 0 && j <= 1], ['Sous 3 jours', (j) => j > 1 && j <= 3], ['Cette semaine', (j) => j > 3]];
+      if (!al.length) { s.el.innerHTML = '<div class="sheet-head"><span class="e">✅</span><div><h2>Rien ne presse</h2><small>Aucune date dans les 7 prochains jours</small></div></div>'; return; }
+      const grp = [['Date dépassée', (j) => j < 0], ['Aujourd\'hui et demain', (j) => j >= 0 && j <= 1], ['Sous 3 jours', (j) => j > 1 && j <= 3], ['Cette semaine', (j) => j > 3]];
       s.el.innerHTML = `<div class="sheet-head"><span class="e">⏳</span><div><h2>À consommer vite</h2><small>${al.length} lot${al.length > 1 ? 's' : ''} concerné${al.length > 1 ? 's' : ''}</small></div></div>`
         + grp.map(([t, f]) => {
           const ls = al.filter((l) => f(l.jours));
           if (!ls.length) return '';
           return `<div class="group-title">${t}</div><div class="list">${ls.map((l) => {
             const d = store.denrees.get(l.denreeId); if (!d) return '';
-            return `<div class="item"><span class="e">${emo(d)}</span><button class="t" data-den="${l.denreeId}" style="text-align:left"><b>${esc(d.nom)}</b><small>${fmtQte(l.qte, l.unite)} · ${lieu(l.lieu).court} · DLC ${fmtDate(l.dlc)}</small></button>
+            return `<div class="item"><span class="e">${emo(d)}</span><button class="t" data-den="${l.denreeId}" style="text-align:left"><b>${esc(d.nom)}</b><small>${fmtQte(l.qte, l.unite)} · ${lieu(l.lieu).court} · ${texteDlc(l.dlcInfo, true)}</small></button>
               ${l.jours < 0 ? `<button class="chip small" data-perte="${l.denreeId}" data-q="${l.qte}">Perte</button>` : `<span class="tag ${l.jours <= 1 ? 'bad' : ''}">${l.jours === 0 ? 'Aujourd\'hui' : 'J-' + l.jours}</span>`}</div>`;
           }).join('')}</div>`;
         }).join('');
@@ -708,24 +716,36 @@ function editLot(lotId) {
   if (!l) return;
   const d = store.denrees.get(l.denreeId);
   const u = l.unite;
-  const f = { lieu: l.lieu };
+  const f = { lieu: l.lieu, dlc: l.dlc || '', ouvert: estOuvert(l), qte: num(l.qte, 3).replace(/\s/g, '') };
   openSheet((s) => {
     const draw = () => {
+      // date automatique telle qu'elle serait avec le lieu et l'état choisis
+      const essai = { ...l, lieu: f.lieu, dlc: undefined };
+      if (f.lieu !== l.lieu) { essai.lieuDepuis = new Date().toISOString(); essai.decongele = l.lieu === 'congel' && f.lieu !== 'congel' ? true : f.lieu === 'congel' ? undefined : l.decongele; }
+      if (f.ouvert && !l.entame) essai.ouvertLe = l.ouvertLe || new Date().toISOString(); else if (!l.entame) delete essai.ouvertLe;
+      const auto = prefs.dlcAuto ? dlcAuto(essai, d) : null;
       s.el.innerHTML = `<div class="sheet-head"><span class="e">${emo(d)}</span><div><h2>Lot de ${esc(d.nom)}</h2><small>Entré le ${fmtDate(l.dateEntree, { day: 'numeric', month: 'long', year: 'numeric' })}${l.prix ? ' · ' + fmtPrix(l.prix) : ''}</small></div></div>
-        <div class="card"><label class="field"><span>Restant (${u === 'u' ? 'unités' : u})</span><input id="lo-q" inputmode="decimal" value="${num(l.qte, 3).replace(/\s/g, '')}"></label>
+        <div class="card"><label class="field"><span>Restant (${u === 'u' ? 'unités' : u})</span><input id="lo-q" inputmode="decimal" value="${esc(f.qte)}"></label>
         <div class="field"><span>Lieu</span>${segLieu(f.lieu)}</div>
-        <label class="field"><span>DLC / DDM</span><input id="lo-dlc" type="date" value="${l.dlc || ''}"></label></div>
+        ${l.entame ? '' : `<div class="field"><span>État</span><div class="seg"><button type="button" data-ouv="0" class="${f.ouvert ? '' : 'on'}">Fermé</button><button type="button" data-ouv="1" class="${f.ouvert ? 'on' : ''}">Ouvert${l.ouvertLe && f.ouvert ? ' le ' + fmtDate(l.ouvertLe) : ''}</button></div></div>`}
+        <label class="field"><span>Date saisie (DLC / DDM)</span><input id="lo-dlc" type="date" value="${f.dlc}"></label>
+        ${regleDe(d) ? `<p class="hint">${!prefs.dlcAuto ? 'Dates automatiques désactivées (Réglages).' : auto ? `Automatique : <b>${texteDlc(auto)}</b>${f.dlc ? ' — la date saisie prévaut.' : ''}` : 'Pas de date limite pratique pour ce produit à cet endroit.'}</p>` : ''}</div>
         <div class="actions"><button class="btn danger" data-del>Supprimer</button><button class="btn primary" data-y>Enregistrer</button></div>`;
-      s.el.querySelectorAll('[data-lieu]').forEach((b) => { b.onclick = () => { f.lieu = b.dataset.lieu; draw(); }; });
+      const keep = () => { f.qte = $('#lo-q').value; f.dlc = $('#lo-dlc').value; };
+      s.el.querySelectorAll('[data-lieu]').forEach((b) => { b.onclick = () => { keep(); f.lieu = b.dataset.lieu; draw(); }; });
+      s.el.querySelectorAll('[data-ouv]').forEach((b) => { b.onclick = () => { keep(); f.ouvert = b.dataset.ouv === '1'; draw(); }; });
+      $('#lo-dlc').onchange = () => { keep(); draw(); };
       s.el.querySelector('[data-del]').onclick = async () => { if (await askConfirm('Supprimer ce lot du stock ?', 'Supprimer', true)) { store.deleteLot(lotId); s.close(); } };
       s.el.querySelector('[data-y]').onclick = () => {
-        const q = parseNum($('#lo-q').value);
+        keep();
+        const q = parseNum(f.qte);
         if (q === null || q < 0) return toast('Quantité invalide');
         if (q === 0) { store.deleteLot(lotId); s.close(); return; }
-        const { ...data } = l;
+        const data = { ...store.lots.get(lotId) || l };
         data.qte = q; data.qteInit = Math.max(l.qteInit, q); data.lieu = f.lieu;
-        const dlc = $('#lo-dlc').value; if (dlc) data.dlc = dlc; else delete data.dlc;
-        store.setLot(lotId, data); s.close();
+        if (f.dlc) data.dlc = f.dlc; else delete data.dlc;
+        if (!l.entame) { if (f.ouvert) data.ouvertLe ||= new Date().toISOString(); else delete data.ouvertLe; }
+        store.setLot(lotId, data, { etatManuel: !l.entame }); s.close();
       };
     };
     draw();
@@ -1099,7 +1119,13 @@ function ligneSheet(opts) {
         </div>
         <div class="card">
           <div class="field"><span>Lieu de stockage</span>${segLieu(f.lieu)}</div>
-          ${perissable || showDlc ? `<label class="field"><span>DLC / DDM${perissable ? '' : ' (optionnelle)'}</span><input id="f-dlc" type="date" value="${f.dlc || ''}"></label>` : '<button class="link" data-showdlc>＋ Ajouter une DLC</button>'}
+          ${(() => {
+            const auto = prefs.dlcAuto && !f.dlc ? dlcAuto({ dateEntree: new Date().toISOString(), lieu: f.lieu, entame: f.entame, unite: u }, d) : null;
+            const hint = auto ? `<p class="hint" style="margin-bottom:10px">Sans date saisie : <b>${texteDlc(auto)}</b></p>` : '';
+            return perissable || showDlc
+              ? `<label class="field"><span>DLC / DDM${perissable && !auto ? '' : ' (optionnelle)'}</span><input id="f-dlc" type="date" value="${f.dlc || ''}"></label>${hint}`
+              : `<button class="link" data-showdlc>＋ Saisir une date${auto ? ` <span style="color:var(--mute);font-weight:500">(auto : ${texteDlc(auto, true)})</span>` : ''}</button>`;
+          })()}
           <label class="field" style="margin-top:8px"><span>Prix payé pour la ligne (optionnel, €)</span><input id="f-prix" inputmode="decimal" value="${f.prix ?? ''}" placeholder="ex. 1,89"></label>
         </div>
         <div class="actions">${edit ? '<button class="btn danger" data-del>Retirer</button>' : '<button class="btn" data-n>Annuler</button>'}<button class="btn primary" data-y>${edit ? 'Mettre à jour' : 'Ajouter'}</button></div>`;
@@ -1123,6 +1149,7 @@ function ligneSheet(opts) {
       q('[data-ct]', (b) => { f.contenance = +b.dataset.ct; });
       q('[data-lieu]', (b) => { f.lieu = b.dataset.lieu; });
       q('[data-showdlc]', () => { showDlc = true; });
+      const dlIn = $('#f-dlc'); if (dlIn) dlIn.onchange = () => { keep(); draw(); };
       q('[data-entame]', () => { f.entame = !f.entame; });
       q('[data-m]', (b) => { f.nouvelleDenree.mode = b.dataset.m; if (b.dataset.m === 'poids' && !f.contenance) f.contenance = 500; });
       q('[data-u]', (b) => { f.nouvelleDenree.unite = b.dataset.u; });

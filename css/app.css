@@ -197,12 +197,6 @@ h1, h2, h3 { margin: 0; }
 .month { margin: 16px 18px 8px; font-size: 13px; color: var(--mute); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; display: flex; justify-content: space-between; }
 
 /* ---------- Courses ---------- */
-.courses-add { display: flex; gap: 8px; padding: 6px 16px 10px; }
-.courses-add input { flex: 1; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); outline: none; }
-.ck { display: flex; align-items: center; gap: 12px; padding: 13px 14px; background: var(--card); border-radius: 12px; margin: 0 16px 8px; width: calc(100% - 32px); text-align: left; font-size: 15px; }
-.ck .box { width: 24px; height: 24px; border-radius: 8px; border: 2px solid var(--line); flex: none; display: grid; place-items: center; color: #fff; font-size: 14px; }
-.ck.done { color: var(--mute); text-decoration: line-through; }
-.ck.done .box { background: var(--nuit); border-color: var(--nuit); }
 .note { margin: 10px 16px; padding: 12px 14px; border-radius: 12px; background: var(--nuit-soft); color: var(--nuit); font-size: 13.5px; line-height: 1.45; }
 
 /* ---------- Réglages ---------- */
@@ -310,3 +304,17 @@ h1, h2, h3 { margin: 0; }
 .chip.alias { display: inline-flex; align-items: center; gap: 6px; background: #eef1f8; border-color: #dfe4ef; font-family: ui-monospace, monospace; font-size: 12.5px; }
 .chip.alias button { color: var(--mute); font-size: 13px; padding: 0 2px; }
 .tag.appris { background: #e4f4ea; color: #1d6b40; margin-left: 4px; }
+
+/* Courses : manquants à cocher */
+.co-item { display: flex; align-items: center; gap: 4px; background: var(--card); border-radius: 14px; margin: 0 16px 8px; padding: 4px 8px 4px 4px; }
+.co-ck { padding: 10px; flex: none; }
+.co-ck .box { width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--line); display: grid; place-items: center; color: #fff; font-size: 15px; }
+.co-item.done .box { background: var(--nuit); border-color: var(--nuit); }
+.co-t { flex: 1; display: flex; align-items: center; gap: 10px; text-align: left; padding: 6px 0; min-width: 0; }
+.co-t .e { font-size: 26px; width: 36px; height: 36px; display: grid; place-items: center; flex: none; }
+.co-t .e .ico { width: 34px; height: 34px; }
+.co-t .t { display: flex; flex-direction: column; min-width: 0; }
+.co-t small { color: var(--mute); font-size: 12.5px; }
+.co-item.done { opacity: .6; }
+.co-item.done b { text-decoration: line-through; }
+.tag.marque { background: #e6ebfa; color: #24366f; margin-left: 4px; text-transform: capitalize; }

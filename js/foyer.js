@@ -2,7 +2,7 @@
 // Firestore : reflex_users/{uid} → { foyer } ; reflex_foyers/{code} → { membres, noms } + sous-collections du stock
 import { norm } from './categories.js';
 
-export const COLLECTIONS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles', 'mouvements'];
+export const COLLECTIONS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles', 'mouvements', 'abreviations', 'marques'];
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function genCode() {
@@ -46,6 +46,7 @@ export function fusionner(src, denreesCible) {
   }
   const r = (id) => remap[id] || id;
   for (const col of ['lots', 'eans', 'libelles', 'courses', 'mouvements']) for (const x of Object.values(out[col] || {})) if (x.denreeId) x.denreeId = r(x.denreeId);
+  for (const m of Object.values(out.marques || {})) if (m.denrees) m.denrees = Object.fromEntries(Object.entries(m.denrees).map(([id, n]) => [r(id), n]));
   for (const e of Object.values(out.entrees || {})) for (const l of e.lignes || []) if (l.denreeId) l.denreeId = r(l.denreeId);
   return { donnees: out, regroupees: Object.keys(remap).length };
 }

@@ -2,6 +2,13 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 9 : marques et courses simplifiées
+
+- **Base commune de marques** (`js/marques.js`, ~380 marques courantes en France) : marque → produit typique et sous-catégorie (Barilla → spaghetti, Badoit/Perrier → eau gazeuse, Lactel → lait, Skip → lessive, Doliprane → paracétamol…). Les marques de distributeur (Carrefour, Reflets de France, Marque Repère…) sont simplement retirées du libellé.
+- **Lecture des tickets** : la marque est retirée du libellé avant la recherche ; elle oriente vers sa catégorie et vers les denrées déjà achetées sous cette marque. Un libellé qui ne porte que la marque (« BADOIT 1L ») est reconnu comme la denrée liée à la marque, sinon comme le produit typique de la base. Badge bleu avec la marque dans la relecture.
+- **Marques apprises** (collection `marques`) : chaque ticket validé et chaque scan (marque Open Food Facts) relie la marque à sa denrée. Marques modifiables dans la fiche de la denrée et dans *Réglages → Alias, abréviations et marques*.
+- **Courses** : plus de liste libre. L'onglet n'affiche que les manquants (sous le seuil), à cocher en magasin ; les cochés passent dans « Dans le panier » et ne comptent plus dans la pastille. L'entrée de stock d'une denrée retire sa coche. Les anciennes lignes libres sont effacées.
+
 ## Lot 8 : apprentissage des tickets (alias)
 
 - **Alias** : chaque libellé de ticket validé (après correction éventuelle) est mémorisé, nettoyé (sans quantités ni codes), comme autre écriture de sa denrée (ex. Pomme de terre : « pom ter bintje », « pomm de te », « potato wedges »). Les alias servent de candidats supplémentaires à la lecture des tickets suivants et à la recherche.
@@ -63,7 +70,7 @@ Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos
   - chaque libellé est rattaché à une denrée (libellé déjà appris, sinon catalogue, sinon référentiel) ; les libellés corrigés ou confirmés sont **appris** pour les tickets suivants ;
   - écart signalé si la somme lue diffère du total.
 - **Magasin** enregistré sur l'entrée (enseigne et ville), visible dans l'historique.
-- **Stock minimum** par denrée → **Manquants** en tête de l'onglet Courses (ajout un par un ou « Tout ajouter »). Les articles de la liste sont cochés automatiquement à la validation d'une entrée.
+- **Stock minimum** par denrée → **Manquants** en tête de l'onglet Courses (remplacé au lot 9 par une liste de manquants à cocher).
 - **Alertes DLC** : bandeau sur le stock et pastille sur l'onglet (périmé ou sous 3 jours), liste « À consommer vite » sur 7 jours.
 - **Perte** avec motif (périmé, abîmé, jeté, autre), journalisée à part des consommations.
 - **Non alimentaire** : familles Entretien, Hygiène et Animaux, nouveau lieu « Réserve ». Le scan interroge aussi Open Beauty Facts et Open Products Facts.
@@ -82,7 +89,7 @@ Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos
   - Au contenant (le paquet de 500 g) pour le sec, à l'unité (6 carottes, 2 steaks) pour le frais, avec le poids réel en option (sinon estimé).
   - Lieu de stockage, DLC (affichée d'office pour la viande, les laitiers et les pâtes fraîches, optionnelle ailleurs) et prix optionnels.
   - **Historique** : chaque entrée avec ses lignes, quantités, prix et total mensuel. Une entrée peut être annulée.
-- **Courses** : liste partagée libre.
+- **Courses** : liste partagée libre (remplacée au lot 9 par les manquants à cocher).
 - **Réglages** : catalogue des denrées (modifier, retirer un code-barres, supprimer), scan en rafale, ajout express, export et import JSON.
 - **Hors ligne** : l'appli s'ouvre sans réseau (service worker) et Firestore met les modifications en file d'attente jusqu'au retour du réseau.
 - Chaque mouvement de stock (entrée, sortie, correction) est journalisé dans la collection `mouvements` pour les statistiques du lot 4.
@@ -122,6 +129,7 @@ js/migration.js       table de correspondance des catégories v6 → v8
 js/off.js             identification EAN via Open Food Facts
 js/referentiel.js     recherche dans le référentiel de denrées
 js/ticket.js          lecture (OCR) et interprétation des tickets de caisse
+js/marques.js         base commune de marques et détection dans les libellés
 js/scanner.js         caméra : BarcodeDetector natif, sinon ZXing
 js/vendor/zxing.min.js  lecteur de codes-barres (Apache 2.0)
 data/referentiel.json 1 780 denrées (Ciqual 2025 simplifiée + courantes + non alimentaire)
@@ -145,7 +153,8 @@ js/icones.js          association automatique denrée → icône, recherche d'ic
 | `entrees` | date, lignes (copie figée), total, magasin |
 | `eans` | code EAN → `denreeId`, contenance ou nombre d'unités, nom du produit |
 | `mouvements` | journal : entrée, sortie, correction, perte avec motif (pour les stats) |
-| `courses` | liste de courses (lien optionnel vers une denrée) |
+| `courses` | manquants cochés : `denreeId`, `coche`, date (retirés à l'entrée de stock) |
+| `marques` | marque apprise → `denrees` { id : nombre d'achats } |
 | `libelles` | libellé de ticket exact → denrée, appris au fil des tickets |
 | `abreviations` | abréviation apprise → mot complet (ex. `chcl` → chocolat) |
 | `abonnements` | téléphones abonnés aux notifications (adresse Web Push, membre, appareil) |

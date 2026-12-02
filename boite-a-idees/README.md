@@ -12,9 +12,7 @@ Toutes les idées évoquées, rangées par lot. On pioche dedans au fil des vers
 - Lot 8 : alias appris à chaque ticket validé, abréviations partagées par le foyer (initiales, consonnes).
 - Lot 7 : refonte des catégories (v8, 3 groupes, 16 familles, 99 sous-catégories) avec migration automatique.
 - Lot 6 : vue Frigo par défaut, notifications d'entrée de stock entre membres du foyer, icône « ? » quand le choix est douteux.
-
-## Lot 9 : bases de marques
-- Associer à chaque denrée les marques courantes (pâtes → Barilla, Rummo ; eau gazeuse → Perrier, Badoit…), car beaucoup de libellés de tickets et de produits ne portent que la marque.
+- Lot 9 : base commune de marques et marques apprises (tickets, scans), courses réduites aux manquants à cocher.
 
 ## Lot 10 : interconnexion avec Marendon
 - Table de correspondance aliment Marendon ↔ denrée Reflex, remplie au fil de l'eau (proposition la première fois, mémorisée ensuite). Le code Ciqual, déjà stocké sur les denrées issues du référentiel, sert de premier rapprochement automatique.

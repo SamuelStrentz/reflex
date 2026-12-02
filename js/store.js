@@ -2,8 +2,9 @@
 import { uid, clean } from './util.js';
 import { defaultsFor, VERSION_CATEGORIES } from './categories.js';
 import { aliasDe, abreviationsDe } from './ticket.js';
+import { marquesDans, marqueDuProduit, marqueIgnoree } from './marques.js';
 
-const COLS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles', 'abreviations'];
+const COLS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles', 'abreviations', 'marques'];
 export const cleLibelle = (l) => l.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 120) || '_';
 
 // ---------- Backends ----------
@@ -62,15 +63,17 @@ class FirebaseBackend {
 // ---------- Store ----------
 export const store = {
   backend: null,
-  denrees: new Map(), lots: new Map(), entrees: new Map(), eans: new Map(), courses: new Map(), libelles: new Map(), abreviations: new Map(),
+  denrees: new Map(), lots: new Map(), entrees: new Map(), eans: new Map(), courses: new Map(), libelles: new Map(), abreviations: new Map(), marques: new Map(),
   _cbs: new Set(),
   onChange(cb) { this._cbs.add(cb); },
   _emit(col) { for (const cb of this._cbs) cb(col); },
 
   start(backend) {
     this.backend = backend;
-    for (const col of COLS) backend.listen(col, (m) => { this[col] = m; this._emit(col); });
+    this._recus = new Set();
+    for (const col of COLS) backend.listen(col, (m) => { this[col] = m; this._recus.add(col); this._emit(col); });
   },
+  pret() { return COLS.every((c) => this._recus?.has(c)); },
   local() { return new LocalBackend(); },
   firebase(fs, db, base) { return new FirebaseBackend(fs, db, base); },
 
@@ -118,12 +121,39 @@ export const store = {
   },
 
   setEan(ean, data) { this.backend.commit([{ type: 'set', col: 'eans', id: ean, data: clean(data) }]); },
+  // ----- Courses : manquants cochés -----
+  // Une coche = { denreeId, date }. L'entrée de stock de la denrée retire la coche.
+  estCoche(denreeId) { for (const c of this.courses.values()) if (c.coche && c.denreeId === denreeId) return true; return false; },
+  cocher(denreeId) {
+    const ex = [...this.courses.entries()].filter(([, c]) => c.denreeId === denreeId);
+    if (ex.some(([, c]) => c.coche)) this.backend.commit(ex.map(([id]) => ({ type: 'del', col: 'courses', id })));
+    else this.backend.commit([{ type: 'set', col: 'courses', id: 'c-' + denreeId, data: { denreeId, coche: true, date: new Date().toISOString() } }]);
+  },
+  // Retire les coches des denrées rentrées en stock ; renvoie le nombre de coches retirées
   cocherCourses(denreeIds) {
     const ops = [];
-    for (const [id, c] of this.courses) if (!c.fait && c.denreeId && denreeIds.has(c.denreeId)) ops.push({ type: 'set', col: 'courses', id, data: { ...c, fait: true } });
+    for (const [id, c] of this.courses) if (c.denreeId && denreeIds.has(c.denreeId)) ops.push({ type: 'del', col: 'courses', id });
     if (ops.length) this.backend.commit(ops);
     return ops.length;
   },
+  // Nettoyage : anciennes lignes libres (avant le lot 9) et coches de denrées qui ne manquent plus
+  nettoyerCourses(manquantsIds) {
+    const ops = [];
+    for (const [id, c] of this.courses) if (!c.coche || !manquantsIds.has(c.denreeId)) ops.push({ type: 'del', col: 'courses', id });
+    if (ops.length) this.backend.commit(ops);
+  },
+  // Marques apprises : marque → denrées achetées sous cette marque
+  lierMarque(cle, denreeId) {
+    const m = this.marques.get(cle) || {};
+    this.backend.commit([{ type: 'set', col: 'marques', id: cle, data: { ...m, denrees: { ...(m.denrees || {}), [denreeId]: ((m.denrees || {})[denreeId] || 0) + 1 }, maj: new Date().toISOString() } }]);
+  },
+  delierMarque(cle, denreeId) {
+    const m = this.marques.get(cle); if (!m) return;
+    const denrees = { ...(m.denrees || {}) }; delete denrees[denreeId];
+    this.backend.commit([Object.keys(denrees).length ? { type: 'set', col: 'marques', id: cle, data: { ...m, denrees } } : { type: 'del', col: 'marques', id: cle }]);
+  },
+  delMarque(cle) { this.backend.commit([{ type: 'del', col: 'marques', id: cle }]); },
+  marquesDe(denreeId) { return [...this.marques.entries()].filter(([, m]) => m.denrees?.[denreeId]).map(([cle]) => cle).sort(); },
   // Alias d'une denrée (ajout / retrait manuel depuis sa fiche)
   setAlias(id, alias) { const d = this.denrees.get(id); if (d) this.backend.commit([{ type: 'set', col: 'denrees', id, data: { ...d, alias } }]); },
   delAbreviation(abr) { this.backend.commit([{ type: 'del', col: 'abreviations', id: abr }]); },
@@ -183,6 +213,27 @@ export const store = {
     ops.push({ type: 'set', col: 'entrees', id: entreeId, data: clean({ date: now, lignes: snap, total: total || undefined, magasin: magasin ? clean(magasin) : undefined, source: source || undefined }) });
     // Apprentissage : chaque libellé de ticket validé devient un alias de sa denrée, et ses abréviations sont retenues
     const derniere = (id) => { for (let i = ops.length - 1; i >= 0; i--) if (ops[i].col === 'denrees' && ops[i].id === id && ops[i].type === 'set') return ops[i].data; return this.denrees.get(id); };
+    // Marques : celles lues sur le ticket et celle du produit scanné (Open Food Facts) sont reliées à la denrée
+    const mq = new Map();
+    const lier = (cle, denreeId) => {
+      if (marqueIgnoree(cle)) return;
+      const k = cle + '|' + denreeId;
+      if (mq.has(k)) return;
+      mq.set(k, { cle, denreeId });
+    };
+    for (const { denreeId, libelle } of appris) for (const m of marquesDans(libelle)) lier(m.cle, denreeId);
+    for (const lg of lignes) if (lg.eanNom) {
+      const id = lg.denreeId || [...crees.values()].find((c) => c.d.nom === lg.nouvelleDenree?.nom)?.id;
+      if (id) lier(marqueDuProduit(lg.eanNom), id);
+    }
+    const parCle = new Map();
+    for (const { cle, denreeId } of mq.values()) {
+      const m = parCle.get(cle) || { ...(this.marques.get(cle) || {}), denrees: { ...(this.marques.get(cle)?.denrees || {}) } };
+      m.denrees[denreeId] = (m.denrees[denreeId] || 0) + 1;
+      m.maj = now;
+      parCle.set(cle, m);
+    }
+    for (const [cle, data] of parCle) ops.push({ type: 'set', col: 'marques', id: cle, data });
     const vues = new Set();
     for (const { denreeId, libelle } of appris) {
       const d = derniere(denreeId);
@@ -303,10 +354,6 @@ export const store = {
     this.backend.commit(ops);
   },
 
-  // ----- Liste de courses (écran libre) -----
-  addCourse(texte, denreeId) { this.backend.commit([{ type: 'set', col: 'courses', id: uid(), data: clean({ texte, denreeId, fait: false, date: new Date().toISOString() }) }]); },
-  addCourses(items) { this.backend.commit(items.map(({ texte, denreeId }) => ({ type: 'set', col: 'courses', id: uid(), data: clean({ texte, denreeId, fait: false, date: new Date().toISOString() }) }))); },
-
   // ----- Seuils et manquants -----
   // Seuil exprimé en contenants (mode « au contenant ») ou en unités
   refContenance(id) {
@@ -341,8 +388,6 @@ export const store = {
     }
     return out.sort((a, b) => a.jours - b.jours);
   },
-  toggleCourse(id) { const c = this.courses.get(id); if (c) this.backend.commit([{ type: 'set', col: 'courses', id, data: { ...c, fait: !c.fait } }]); },
-  clearCourses() { this.backend.commit([...this.courses.entries()].filter(([, c]) => c.fait).map(([id]) => ({ type: 'del', col: 'courses', id }))); },
 
   // ----- Sauvegarde -----
   // Données restées en mode local sur ce téléphone (avant la connexion Firebase)

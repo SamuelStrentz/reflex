@@ -1,3 +1,4 @@
+import { marquesDans, sansMarques } from './marques.js';
 // Lecture des tickets de caisse : OCR (Tesseract, hors ligne) puis interprétation
 import { norm } from './categories.js';
 
@@ -302,10 +303,10 @@ const correspond = (lt, ct) => lt === ct || (lt.length >= 3 && ct.startsWith(lt)
 export function preparerCandidats(denrees, ref) {
   const c = [];
   for (const [id, d] of denrees) {
-    c.push({ type: 'denree', id, nom: d.nom, toks: tokens(d.nom) });
-    for (const a of d.alias || []) c.push({ type: 'denree', id, nom: d.nom, toks: tokensLibelle(a), alias: a });
+    c.push({ type: 'denree', id, nom: d.nom, cat2: d.cat2, toks: tokens(d.nom) });
+    for (const a of d.alias || []) c.push({ type: 'denree', id, nom: d.nom, cat2: d.cat2, toks: tokensLibelle(a), alias: a });
   }
-  ref.forEach((e, i) => c.push({ type: 'ref', id: i, nom: e[1], toks: tokens(e[1]) }));
+  ref.forEach((e, i) => c.push({ type: 'ref', id: i, nom: e[1], cat2: e[2], toks: tokens(e[1]) }));
   return c.filter((x) => x.toks.length);
 }
 
@@ -329,7 +330,7 @@ function dice(a, b) {
 
 // Score combiné : mots du candidat retrouvés, mots du libellé expliqués, et ressemblance des lettres.
 // Un candidat court (« Lait ») n'explique qu'une partie de « TAB CHOC LAIT NOIS » : il perd face à « Chocolat au lait ».
-export function trouverDenree(libelle, candidats) {
+function trouverBrut(libelle, candidats) {
   const lt = tokensLibelle(libelle);
   if (!lt.length) return null;
   const ltStr = lt.join(' ');
@@ -349,4 +350,34 @@ export function trouverDenree(libelle, candidats) {
   if (!best) return null;
   const seuil = best.candCov >= 0.99 ? 0.55 : 0.6;
   return best.score >= seuil ? best : null;
+}
+
+// Lecture avec les marques : « BADOIT 1L » → Eau gazeuse, « BARILLA SPAGH N5 » → Spaghetti.
+// 1) le libellé sans la marque est cherché comme d'habitude ; 2) la marque oriente vers sa catégorie
+// et vers les denrées déjà achetées sous cette marque ; 3) à défaut, le produit typique de la marque.
+export function trouverDenree(libelle, candidats) {
+  const marques = marquesDans(libelle);
+  const brut = trouverBrut(libelle, candidats);
+  if (!marques.length) return brut;
+  const reste = sansMarques(libelle, marques);
+  const sans = reste ? trouverBrut(reste, candidats) : null;
+  const cats = new Set(marques.map((m) => m.base?.cat2).filter(Boolean));
+  const vues = {};
+  for (const m of marques) for (const [id, n] of Object.entries(m.appris?.denrees || {})) vues[id] = (vues[id] || 0) + n;
+  const note = (r) => !r ? -1 : r.score + (cats.has(r.cat2) ? 0.1 : 0) + (r.type === 'denree' && vues[r.id] ? 0.15 : 0);
+  const marque = marques[0].cle;
+  const best = note(sans) > note(brut) ? sans : brut;
+  if (best) return { ...best, marque };
+  // Denrée déjà achetée sous cette marque (la plus fréquente)
+  const top = Object.entries(vues).sort((a, b) => b[1] - a[1]).map(([id]) => candidats.find((c) => c.type === 'denree' && c.id === id && !c.alias)).find(Boolean);
+  if (top) return { ...top, score: 0.7, marque, parMarque: true };
+  // Produit typique de la marque (base commune)
+  const b = marques.find((m) => m.base?.produit)?.base;
+  if (!b) return null;
+  // seulement un nom équivalent (« Pâte à tartiner » ne doit pas devenir « Pâté »)
+  const pt = tokens(b.produit);
+  const egal = (c) => !c.alias && c.toks.length === pt.length && pt.every((t) => c.toks.some((ct) => correspond(t, ct))) && c.toks.every((ct) => pt.some((t) => correspond(t, ct)));
+  const r = candidats.find((c) => c.type === 'denree' && egal(c)) || candidats.find((c) => c.type === 'ref' && egal(c));
+  if (r) return { ...r, score: 0.7, marque, parMarque: true };
+  return { type: 'nouvelle', nom: b.produit, cat2: b.cat2, score: 0.6, marque, parMarque: true };
 }

@@ -306,3 +306,7 @@ h1, h2, h3 { margin: 0; }
 .group-title.groupe { font-size: 13px; color: var(--nuit); margin: 14px 2px 8px; letter-spacing: .1em; }
 .group-title.groupe:first-child { margin-top: 2px; }
 .groupe-titre { margin: 18px 16px 0; font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--nuit); border-bottom: 2px solid var(--nuit-soft); padding-bottom: 4px; }
+/* ---------- Alias ---------- */
+.chip.alias { display: inline-flex; align-items: center; gap: 6px; background: #eef1f8; border-color: #dfe4ef; font-family: ui-monospace, monospace; font-size: 12.5px; }
+.chip.alias button { color: var(--mute); font-size: 13px; padding: 0 2px; }
+.tag.appris { background: #e4f4ea; color: #1d6b40; margin-left: 4px; }

@@ -243,22 +243,68 @@ const ABBR = {
 const STOP = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'a', 'au', 'aux', 'en', 'et', 'pour', 'd', 'l', 'avec', 'sans']);
 const tokens = (s) => norm(s).replace(/['’]/g, ' ').split(/[^a-z]+/).filter((t) => t.length >= 2 && !STOP.has(t)).map((t) => t.replace(/(s|x)$/, ''));
 
+// Abréviations apprises au fil des corrections (ex. « brr » → beurre, « pdt » → pomme terre), partagées par le foyer
+let APPRISES = {};
+export function setAbreviations(map) { APPRISES = map || {}; }
+
+// Libellé nettoyé : minuscules, sans accents, sans quantités, prix ni codes
+export function nettoyerLibelle(lib) {
+  return norm(lib).replace(/['’.]/g, ' ').replace(/\d+([.,]\d+)?\s*(kg|gr?|l|cl|ml|x)\b/g, ' ').replace(/\bx\s?\d+\b/g, ' ')
+    .replace(/[^a-z ]+/g, ' ').split(/\s+/).filter((t) => t.length >= 2).join(' ');
+}
+
 function tokensLibelle(lib) {
-  const brut = norm(lib).replace(/\d+([.,]\d+)?\s*(kg|gr?|l|cl|ml|x)\b/g, ' ').replace(/\bx\s?\d+\b/g, ' ');
   const out = [];
-  for (const t of brut.replace(/['’.]/g, ' ').split(/[^a-z]+/)) {
+  for (const t of nettoyerLibelle(lib).split(' ')) {
     if (!t) continue;
-    if (ABBR[t]) out.push(...ABBR[t].split(' ')); else if (t.length >= 2 && !STOP.has(t)) out.push(t);
+    const exp = ABBR[t] || APPRISES[t];
+    if (exp) out.push(...exp.split(' ')); else if (t.length >= 2 && !STOP.has(t)) out.push(t);
   }
   return out.map((t) => t.replace(/(s|x)$/, ''));
 }
 
+// ---------------------------------------------------------------------
+// Apprentissage : à partir d'un libellé confirmé pour une denrée
+// ---------------------------------------------------------------------
+const MOTS_COURANTS = new Set(['bio', 'nature', 'blanc', 'noir', 'rouge', 'vert', 'gros', 'petit', 'extra', 'fin', 'frais', 'sec', 'doux', 'mdd', 'lot', 'pack', 'promo', 'xl', 'maxi', 'mini']);
+const sousSuite = (t, n) => { let i = 0; for (const c of n) if (c === t[i]) i++; return i === t.length; };
+
+// Alias à mémoriser pour la denrée : le libellé nettoyé, s'il apporte quelque chose par rapport au nom
+export function aliasDe(libelle, nomDenree) {
+  const a = nettoyerLibelle(libelle);
+  if (!a || a.replace(/ /g, '').length < 2) return null;
+  const nt = tokens(nomDenree).join(' ');
+  return tokensLibelle(a).join(' ') === nt ? null : a;
+}
+
+// Abréviations à apprendre : mots du libellé qui ne sont ni des mots du nom, ni des débuts de mots du nom,
+// mais leurs initiales (« pdt » = Pomme De Terre) ou leur squelette (« brr » ⊂ beurre, « chcl » ⊂ chocolat)
+export function abreviationsDe(libelle, nomDenree) {
+  const mots = norm(nomDenree).replace(/['’]/g, ' ').split(/[^a-z]+/).filter(Boolean);
+  const pleins = mots.filter((m) => m.length >= 2 && !STOP.has(m));
+  if (!pleins.length) return [];
+  const out = [];
+  for (const t of nettoyerLibelle(libelle).split(' ')) {
+    if (t.length < 2 || STOP.has(t) || ABBR[t] || MOTS_COURANTS.has(t)) continue;
+    if (pleins.some((n) => n === t || n.replace(/(s|x)$/, '') === t.replace(/(s|x)$/, '') || (t.length >= 3 && n.startsWith(t)) || (n.length >= 3 && t.startsWith(n)))) continue;
+    const initiales = mots.map((m) => m[0]).join(''), initialesPleines = pleins.map((m) => m[0]).join('');
+    if (t.length >= 2 && (t === initiales || t === initialesPleines) && pleins.length >= 2) { out.push([t, pleins.join(' ')]); continue; }
+    const cible = pleins.find((n) => n[0] === t[0] && t.length >= 2 && t.length < n.length && sousSuite(t, n));
+    if (cible) out.push([t, cible]);
+  }
+  return out;
+}
+
 const correspond = (lt, ct) => lt === ct || (lt.length >= 3 && ct.startsWith(lt)) || (ct.length >= 3 && lt.startsWith(ct));
 
-// candidats : [{ type: 'denree'|'ref', id, nom, toks }]
+// candidats : [{ type: 'denree'|'ref', id, nom, toks, alias }]
+// Chaque alias appris d'une denrée devient un candidat de plus, découpé comme un libellé de ticket
 export function preparerCandidats(denrees, ref) {
   const c = [];
-  for (const [id, d] of denrees) c.push({ type: 'denree', id, nom: d.nom, toks: tokens(d.nom) });
+  for (const [id, d] of denrees) {
+    c.push({ type: 'denree', id, nom: d.nom, toks: tokens(d.nom) });
+    for (const a of d.alias || []) c.push({ type: 'denree', id, nom: d.nom, toks: tokensLibelle(a), alias: a });
+  }
   ref.forEach((e, i) => c.push({ type: 'ref', id: i, nom: e[1], toks: tokens(e[1]) }));
   return c.filter((x) => x.toks.length);
 }
@@ -290,11 +336,13 @@ export function trouverDenree(libelle, candidats) {
   let best = null;
   for (const c of candidats) {
     if (!lt.some((t) => correspond(t, c.toks[0]))) continue; // le nom principal doit apparaître
-    const candCov = c.toks.filter((ct) => lt.some((t) => correspond(t, ct))).length / c.toks.length;
+    // hors premier mot, un début de 2 lettres suffit (« POMM DE TE » → pomme de terre)
+    const ok = (ct, i) => lt.some((t) => correspond(t, ct) || (i > 0 && t.length === 2 && ct.length >= 4 && ct.startsWith(t)));
+    const candCov = c.toks.filter(ok).length / c.toks.length;
     if (candCov < 0.5) continue;
-    const labCov = lt.filter((t) => c.toks.some((ct) => correspond(t, ct))).length / lt.length;
+    const labCov = lt.filter((t) => c.toks.some((ct, i) => correspond(t, ct) || (i > 0 && t.length === 2 && ct.length >= 4 && ct.startsWith(t)))).length / lt.length;
     const d = dice(ltStr, c.toks.join(' '));
-    let score = 0.45 * candCov + 0.35 * labCov + 0.2 * d + (c.type === 'denree' ? 0.05 : 0);
+    let score = 0.45 * candCov + 0.35 * labCov + 0.2 * d + (c.type === 'denree' ? 0.05 : 0) + (c.alias ? 0.05 : 0);
     if (candCov < 0.99) score -= 0.15;
     if (!best || score > best.score || (score === best.score && c.nom.length < best.nom.length)) best = { ...c, score, candCov };
   }

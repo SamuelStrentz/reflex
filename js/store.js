@@ -1,8 +1,9 @@
 // Couche de données : même API en mode local (localStorage) et en mode Firebase (Firestore, hors-ligne natif)
 import { uid, clean } from './util.js';
 import { defaultsFor, VERSION_CATEGORIES } from './categories.js';
+import { aliasDe, abreviationsDe } from './ticket.js';
 
-const COLS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles'];
+const COLS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles', 'abreviations'];
 export const cleLibelle = (l) => l.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 120) || '_';
 
 // ---------- Backends ----------
@@ -61,7 +62,7 @@ class FirebaseBackend {
 // ---------- Store ----------
 export const store = {
   backend: null,
-  denrees: new Map(), lots: new Map(), entrees: new Map(), eans: new Map(), courses: new Map(), libelles: new Map(),
+  denrees: new Map(), lots: new Map(), entrees: new Map(), eans: new Map(), courses: new Map(), libelles: new Map(), abreviations: new Map(),
   _cbs: new Set(),
   onChange(cb) { this._cbs.add(cb); },
   _emit(col) { for (const cb of this._cbs) cb(col); },
@@ -123,6 +124,10 @@ export const store = {
     if (ops.length) this.backend.commit(ops);
     return ops.length;
   },
+  // Alias d'une denrée (ajout / retrait manuel depuis sa fiche)
+  setAlias(id, alias) { const d = this.denrees.get(id); if (d) this.backend.commit([{ type: 'set', col: 'denrees', id, data: { ...d, alias } }]); },
+  delAbreviation(abr) { this.backend.commit([{ type: 'del', col: 'abreviations', id: abr }]); },
+
   delEan(ean) { this.backend.commit([{ type: 'del', col: 'eans', id: ean }]); },
 
   // lignes : [{ denreeId | nouvelleDenree:{...}, lieu, nb, contenance, poidsTotal, prix, dlc, ean, eanNom }]
@@ -133,6 +138,7 @@ export const store = {
     const snap = [];
     let total = 0;
     const crees = new Map(); // denrées créées dans cette entrée (évite les doublons)
+    const appris = [];
     for (const lg of lignes) {
       let denreeId = lg.denreeId;
       let d = denreeId ? (this.denrees.get(denreeId) || crees.get(denreeId)?.d) : null;
@@ -166,6 +172,7 @@ export const store = {
         ops.push({ type: 'set', col: 'eans', id: lg.ean, data: clean({ denreeId, contenance: d.mode === 'unite' ? undefined : lg.contenance, nb: d.mode === 'unite' ? lg.nb : undefined, nomProduit: lg.eanNom || undefined }) });
       }
       if (lg.libelle) {
+        appris.push({ denreeId, libelle: lg.libelle });
         ops.push({ type: 'set', col: 'libelles', id: cleLibelle(lg.libelle), data: clean({ libelle: lg.libelle, denreeId, contenance: d.mode === 'unite' ? undefined : lg.contenance, enseigne: magasin?.enseigne || undefined }) });
       }
       if (lg.prix) total += lg.prix;
@@ -174,6 +181,21 @@ export const store = {
         lieu: lg.lieu, prix: lg.prix ?? undefined, dlc: lg.dlc || undefined, ean: lg.ean || undefined, entame: lg.entame || undefined, lotId }));
     }
     ops.push({ type: 'set', col: 'entrees', id: entreeId, data: clean({ date: now, lignes: snap, total: total || undefined, magasin: magasin ? clean(magasin) : undefined, source: source || undefined }) });
+    // Apprentissage : chaque libellé de ticket validé devient un alias de sa denrée, et ses abréviations sont retenues
+    const derniere = (id) => { for (let i = ops.length - 1; i >= 0; i--) if (ops[i].col === 'denrees' && ops[i].id === id && ops[i].type === 'set') return ops[i].data; return this.denrees.get(id); };
+    const vues = new Set();
+    for (const { denreeId, libelle } of appris) {
+      const d = derniere(denreeId);
+      if (!d) continue;
+      const a = aliasDe(libelle, d.nom);
+      if (a && !(d.alias || []).includes(a)) ops.push({ type: 'set', col: 'denrees', id: denreeId, data: { ...d, alias: [...(d.alias || []), a].slice(-40) } });
+      for (const [abr, vers] of abreviationsDe(libelle, d.nom)) {
+        if (vues.has(abr)) continue;
+        vues.add(abr);
+        const ex = this.abreviations.get(abr);
+        if (!ex || ex.vers === vers) ops.push({ type: 'set', col: 'abreviations', id: abr, data: { vers, n: (ex?.n || 0) + 1, maj: now } });
+      }
+    }
     this.backend.commit(ops);
     return entreeId;
   },

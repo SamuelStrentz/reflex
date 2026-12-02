@@ -2,6 +2,13 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 8 : apprentissage des tickets (alias)
+
+- **Alias** : chaque libellé de ticket validé (après correction éventuelle) est mémorisé, nettoyé (sans quantités ni codes), comme autre écriture de sa denrée (ex. Pomme de terre : « pom ter bintje », « pomm de te », « potato wedges »). Les alias servent de candidats supplémentaires à la lecture des tickets suivants et à la recherche.
+- **Abréviations apprises** : les mots raccourcis repérés sur les libellés (initiales comme « pdt », squelettes de consonnes comme « chcl » → chocolat, « nr » → noir) sont retenus pour tout le foyer et réutilisés sur tous les produits (collection `abreviations`).
+- Badge « appris » dans la relecture d'un ticket quand une ligne est reconnue grâce à un alias.
+- Alias modifiables dans la fiche de la denrée ; liste complète et nettoyage dans *Réglages → Apprentissage des tickets*.
+
 ## Lot 7 : refonte des catégories (v8)
 
 - Nouvelle arborescence : 3 grands groupes (Cuisine, Maison, Animaux), 16 familles, 99 sous-catégories (fichier de référence : `js/categories.js`).
@@ -133,13 +140,14 @@ js/icones.js          association automatique denrée → icône, recherche d'ic
 
 | Collection | Contenu |
 |---|---|
-| `denrees` | nom, `cat2`, `mode` (`poids` = au contenant, `unite`), `unite` (g/ml), `poidsUnitaire`, `lieu` par défaut, `seuil`, `ciqual` |
+| `denrees` | nom, `cat2`, `mode` (`poids` = au contenant, `unite`), `unite` (g/ml), `poidsUnitaire`, `lieu` par défaut, `seuil`, `ciqual`, `alias` (autres écritures vues sur les tickets) |
 | `lots` | un lot par ligne d'entrée : `denreeId`, `lieu`, `contenance`, `qteInit`, `qte` restante, `dlc`, `prix`, `entreeId` |
 | `entrees` | date, lignes (copie figée), total, magasin |
 | `eans` | code EAN → `denreeId`, contenance ou nombre d'unités, nom du produit |
 | `mouvements` | journal : entrée, sortie, correction, perte avec motif (pour les stats) |
 | `courses` | liste de courses (lien optionnel vers une denrée) |
-| `libelles` | libellé de ticket → denrée, appris au fil des tickets |
+| `libelles` | libellé de ticket exact → denrée, appris au fil des tickets |
+| `abreviations` | abréviation apprise → mot complet (ex. `chcl` → chocolat) |
 | `abonnements` | téléphones abonnés aux notifications (adresse Web Push, membre, appareil) |
 
 Le code Ciqual stocké sur chaque denrée servira de pivot pour le lien avec Marendon (lot 3).

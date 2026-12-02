@@ -5,13 +5,13 @@ import { $, $$, esc, fmtQte, fmtPrix, fmtDate, joursAvant, parseNum, num, vibrat
 import { lookupOFF } from './off.js';
 import { loadRef, searchRef, refAt, refByCode, refData } from './referentiel.js';
 import { loadIcones, iconesPretes, trouverIcone, evaluerIcone, iconeCategorie, urlIcone, chercherIcones } from './icones.js';
-import { lireTicket, interpreterTicket, preparerCandidats, trouverDenree } from './ticket.js';
+import { lireTicket, interpreterTicket, preparerCandidats, trouverDenree, setAbreviations, nettoyerLibelle } from './ticket.js';
 import { scanner } from './scanner.js';
 import { firebaseConfig } from './firebase-config.js';
 import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
 import * as notifs from './notifs.js';
 
-const VERSION = '7.0.0';
+const VERSION = '8.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
@@ -88,6 +88,8 @@ function fixerIcone(id, f) {
   delete n.iconeDoute;
   store.saveDenree(id, n);
 }
+// Une denrée correspond à une recherche par son nom ou par l'un de ses alias
+const correspondA = (d, nq) => norm(d.nom).includes(nq) || (d.alias || []).some((a) => a.includes(nq));
 const GROUPES = [...new Set(CATEGORIES.map((c) => c.groupe))];
 const chemin = (c2) => { const s = cat2(c2); return s ? `${s.parent.nom} › ${s.nom}` : 'Sans catégorie'; };
 
@@ -127,7 +129,7 @@ const VIEWS = {
       $('#st-dlc').innerHTML = `<span>⚠️</span><span>${al.length} produit${al.length > 1 ? 's' : ''} à consommer vite${nbP ? ` dont ${nbP} périmé${nbP > 1 ? 's' : ''}` : ''}</span><span>›</span>`;
       const all = store.stock(ui.lieu);
       const q = norm(ui.q);
-      const items = q ? all.filter((s) => norm(s.denree.nom).includes(q)) : all;
+      const items = q ? all.filter((s) => correspondA(s.denree, q)) : all;
       $('#st-sub').textContent = `${all.length} denrée${all.length > 1 ? 's' : ''} en stock`;
       if (!items.length) {
         setHTML($('#stock-list'), all.length || q
@@ -283,6 +285,7 @@ const VIEWS = {
         if (a === 'partager') partagerCode();
         if (a === 'rejoindre') rejoindreSheet();
         if (a === 'relais') configRelaisSheet();
+        if (a === 'appris') apprentissageSheet();
         if (a === 'notif') basculerNotifs();
         if (a === 'notiftest') testerNotif();
         if (a === 'import') $('#re-file').click();
@@ -316,6 +319,8 @@ const VIEWS = {
           : `<div><span>⚠️</span><span class="t">Mode local : pas de synchronisation<small>La version en ligne ne contient pas de configuration Firebase (js/firebase-config.js vaut null${firebaseErreur ? ' ou est invalide : ' + esc(firebaseErreur) : ''}). Les données restent sur ce téléphone.</small></span></div>`}</div>
         <div class="set-title">Catalogue</div>
         <div class="set"><button data-act="catalogue"><span>📚</span><span class="t">Denrées<small>${store.denrees.size} denrée${store.denrees.size > 1 ? 's' : ''} · ${store.eans.size} code${store.eans.size > 1 ? 's' : ''}-barres mémorisé${store.eans.size > 1 ? 's' : ''}</small></span><span>›</span></button></div>
+        <div class="set-title">Apprentissage des tickets</div>
+        <div class="set"><button data-act="appris"><span>🧠</span><span class="t">Alias et abréviations appris<small>${[...store.denrees.values()].reduce((n, d) => n + (d.alias?.length || 0), 0)} alias · ${store.abreviations.size} abréviation${store.abreviations.size > 1 ? 's' : ''}</small></span><span>›</span></button></div>
         <div class="set-title">Saisie</div>
         <div class="set">
           <button data-act="relance"><span class="t">Scan en rafale<small>Relance le scanner après chaque article scanné</small></span>${sw(prefs.relance)}</button>
@@ -324,7 +329,7 @@ const VIEWS = {
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 7<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 8<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
     },
   },
 
@@ -352,7 +357,7 @@ const VIEWS = {
       const nDoute = [...store.denrees.values()].filter((d) => d.iconeDoute).length;
       if (!nDoute) ui.catDoute = false;
       setHTML($('#ca-filtre'), nDoute ? `<button class="chip ${ui.catDoute ? 'on' : ''}" data-doute>❓ Icônes à choisir (${nDoute})</button>` : '');
-      const ds = [...store.denrees.entries()].map(([id, d]) => ({ id, ...d })).filter((d) => (!q || norm(d.nom).includes(q)) && (!ui.catDoute || d.iconeDoute)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+      const ds = [...store.denrees.entries()].map(([id, d]) => ({ id, ...d })).filter((d) => (!q || correspondA(d, q)) && (!ui.catDoute || d.iconeDoute)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
       if (!ds.length) { setHTML($('#ca-list'), '<div class="empty">Aucune denrée. Elles se créent toutes seules à la première entrée de stock.</div>'); return; }
       let html = '';
       for (const c of [...CATEGORIES, { id: null, nom: 'Sans catégorie' }]) {
@@ -762,6 +767,9 @@ function editDenree(id) {
             ? `<label class="field"><span>Poids moyen d'une unité (g)</span><input id="f-pu" inputmode="decimal" value="${f.poidsUnitaire ?? poidsUnitaireFor(f.nom, f.cat2)}"></label>`
             : `<div class="field"><span>Unité</span><div class="seg" id="f-unite"><button type="button" data-u="g" class="${f.unite !== 'ml' ? 'on' : ''}" ${aDuStock ? 'disabled' : ''}>Grammes</button><button type="button" data-u="ml" class="${f.unite === 'ml' ? 'on' : ''}" ${aDuStock ? 'disabled' : ''}>Millilitres</button></div></div>`}
           <div class="field"><span>Lieu par défaut</span>${segLieu(f.lieu || defaultsFor(f.cat2).lieu)}</div>
+          <div class="field"><span>Alias (autres écritures sur les tickets)</span>
+            <div class="wrap">${(f.alias || []).map((a, i) => `<span class="chip small alias">${esc(a)}<button type="button" data-delalias="${i}" aria-label="Retirer">✕</button></span>`).join('') || '<span class="hint" style="margin:0">Aucun pour l\'instant : ils s\'ajoutent à chaque ticket validé.</span>'}</div>
+            <div class="row" style="margin-top:6px"><input id="f-alias" class="grow" placeholder="ex. PDT, POM TER…" autocomplete="off" autocapitalize="characters"><button type="button" class="btn" data-addalias>Ajouter</button></div></div>
           <label class="field"><span>Stock minimum (${f.mode === 'unite' ? 'unités' : 'contenants'}, optionnel)</span><input id="f-seuil" inputmode="decimal" value="${f.seuil ?? ''}" placeholder="ex. 2"></label>
           <p class="hint">Sous ce seuil, la denrée apparaît dans les manquants de l'onglet Courses.</p>
         </div>
@@ -783,6 +791,14 @@ function editDenree(id) {
       s.el.querySelectorAll('[data-lieu]').forEach((b) => { b.onclick = () => { keep(); f.lieu = b.dataset.lieu; draw(); }; });
       $('#f-cat').onchange = () => { keep(); draw(); };
       s.el.querySelectorAll('[data-delean]').forEach((b) => { b.onclick = () => { store.delEan(b.dataset.delean); setTimeout(draw, 50); }; });
+      s.el.querySelectorAll('[data-delalias]').forEach((b) => { b.onclick = () => { keep(); f.alias = (f.alias || []).filter((_, i) => i !== +b.dataset.delalias); draw(); }; });
+      s.el.querySelector('[data-addalias]').onclick = () => {
+        keep();
+        const a = nettoyerLibelle($('#f-alias').value);
+        if (!a) return toast('Alias vide');
+        f.alias = [...new Set([...(f.alias || []), a])];
+        draw();
+      };
       s.el.querySelector('[data-ico]').onclick = () => { keep(); choisirIcone(f.nom, (ic) => { f.icone = ic; f.iconeAuto = false; delete f.iconeDoute; draw(); }); };
       s.el.querySelector('[data-icoauto]')?.addEventListener('click', () => { keep(); delete f.icone; delete f.iconeDoute; f.iconeAuto = true; draw(); });
       s.el.querySelector('[data-n]')?.addEventListener('click', () => s.close());
@@ -930,7 +946,7 @@ function renderPicker() {
 
 function pickerSearch(q) {
   const nq = norm(q);
-  const ds = [...store.denrees.entries()].filter(([, d]) => norm(d.nom).includes(nq)).slice(0, 20);
+  const ds = [...store.denrees.entries()].filter(([, d]) => correspondA(d, nq)).slice(0, 20);
   const noms = new Set([...store.denrees.values()].map((d) => norm(d.nom)));
   const cq = searchRef(q, { limit: 25 }).filter(([, e]) => !noms.has(norm(e[1])));
   let html = '';
@@ -1350,7 +1366,7 @@ function associer(art, candidats) {
   const appris = store.libelles.get(cleLibelle(art.libelle));
   if (appris && store.denrees.has(appris.denreeId)) return { type: 'denree', id: appris.denreeId, appris: true };
   const t = trouverDenree(art.libelle, candidats);
-  return t ? { type: t.type, id: t.id } : null;
+  return t ? { type: t.type, id: t.id, appris: !!t.alias } : null;
 }
 
 // Icône d'une nouvelle denrée de ticket : « ? » si le choix est douteux
@@ -1390,7 +1406,7 @@ function revueTicket(res) {
           return `<div class="tk-card ${!a.cible ? 'todo' : a.on ? '' : 'off'}">
             <button class="ck2 ${a.on && a.cible ? 'on' : ''}" data-tog="${i}" aria-label="Inclure">${a.on && a.cible ? '✓' : ''}</button>
             <button class="tk-main" data-edit="${i}">
-              <span class="tk-top"><span class="tk-e">${a.iconeChoisie ? img(a.iconeChoisie) : c ? c.emoji : '❓'}</span><b>${c ? esc(c.nom) : 'À identifier'}</b>${c?.nouvelle ? '<span class="tag">nouvelle</span>' : ''}</span>
+              <span class="tk-top"><span class="tk-e">${a.iconeChoisie ? img(a.iconeChoisie) : c ? c.emoji : '❓'}</span><b>${c ? esc(c.nom) : 'À identifier'}</b>${c?.nouvelle ? '<span class="tag">nouvelle</span>' : ''}${a.cible?.appris ? '<span class="tag appris">appris</span>' : ''}</span>
               ${c2 ? `<span class="tk-cat">${chemin(c2)}</span>` : ''}
               ${prev ? `<span class="tk-q">${resumeLigne(prev).split(' · ').slice(0, -1 - (prev.prix ? 1 : 0)).join(' · ') || resumeLigne(prev)}</span>` : ''}
               <code>${esc(a.libelle)}</code>
@@ -1658,6 +1674,24 @@ function configRelaisSheet() {
   });
 }
 
+// Alias et abréviations appris : consultation et nettoyage
+function apprentissageSheet() {
+  openSheet((s) => {
+    const draw = () => {
+      const abr = [...store.abreviations.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+      const ds = [...store.denrees.entries()].filter(([, d]) => d.alias?.length).sort((a, b) => a[1].nom.localeCompare(b[1].nom, 'fr'));
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">🧠</span><div><h2>Ce que Reflex a appris</h2><small>Chaque ticket validé enrichit ces listes, communes au foyer</small></div></div>
+        <div class="card"><h4>Abréviations (${abr.length})</h4>${abr.length ? `<div class="wrap">${abr.map(([k, v]) => `<span class="chip small alias"><b>${esc(k.toUpperCase())}</b>&nbsp;→ ${esc(v.vers)}<button type="button" data-delabr="${esc(k)}" aria-label="Retirer">✕</button></span>`).join('')}</div>` : '<p class="hint" style="margin:0">Aucune pour l\'instant.</p>'}
+          <p class="hint">Mots raccourcis repérés sur les tickets (initiales, consonnes) et réutilisés pour tous les produits.</p></div>
+        <div class="card"><h4>Alias par denrée (${ds.length})</h4>${ds.length ? ds.map(([id, d]) => `<button class="lot" data-den="${id}"><span class="e" style="width:30px">${emo(d)}</span><span class="t"><b>${esc(d.nom)}</b><small>${d.alias.map(esc).join(' · ')}</small></span><span>›</span></button>`).join('') : '<p class="hint" style="margin:0">Aucun pour l\'instant.</p>'}</div>`;
+      s.el.querySelectorAll('[data-delabr]').forEach((b) => { b.onclick = () => { store.delAbreviation(b.dataset.delabr); setTimeout(draw, 60); }; });
+      s.el.querySelectorAll('[data-den]').forEach((b) => { b.onclick = () => editDenree(b.dataset.den); });
+    };
+    s.refresh = draw;
+    draw();
+  });
+}
+
 // =====================================================================
 // Foyer partagé
 // =====================================================================
@@ -1805,7 +1839,11 @@ function init() {
     ui.tab = b.dataset.tab; ui.sub = null; render();
   };
   bindEntree();
-  store.onChange((col) => { if (col === 'denrees') { migrerCategories(); migrerIcones(); } render(); });
+  store.onChange((col) => {
+    if (col === 'denrees') { migrerCategories(); migrerIcones(); }
+    if (col === 'abreviations') setAbreviations(Object.fromEntries([...store.abreviations].map(([k, v]) => [k, v.vers])));
+    render();
+  });
   loadIcones().then(() => { migrerIcones(); mounted = ''; render(); }).catch((e) => console.warn('Icônes', e));
   window.addEventListener('online', render);
   window.addEventListener('offline', render);

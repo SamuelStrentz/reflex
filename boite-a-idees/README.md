@@ -9,11 +9,9 @@ Toutes les idées évoquées, rangées par lot. On pioche dedans au fil des vers
 - Lot 3.1 : plus de redessin intempestif des feuilles, case « Déjà entamé », fiche article créée pour les codes inconnus, bouton retour fiable (une entrée d'historique par geste).
 - Lot 4 : banque de 8 139 icônes, association automatique à chaque denrée, choix manuel possible.
 - Lot 5 : déplacement du stock entre lieux, source des entrées (ticket / manuelle) et filtre, suppression groupée par appui long, correspondance des tickets par ressemblance des lettres.
+- Lot 8 : alias appris à chaque ticket validé, abréviations partagées par le foyer (initiales, consonnes).
 - Lot 7 : refonte des catégories (v8, 3 groupes, 16 familles, 99 sous-catégories) avec migration automatique.
 - Lot 6 : vue Frigo par défaut, notifications d'entrée de stock entre membres du foyer, icône « ? » quand le choix est douteux.
-
-## Lot 8 : système d'alias appris
-- À chaque correction d'un libellé de ticket, l'associer comme alias à la denrée (ex. pomme de terre : PDT, POM TER, POMM DE TE…), selon le magasin et le ticket, pour mieux reconnaître les fois suivantes.
 
 ## Lot 9 : bases de marques
 - Associer à chaque denrée les marques courantes (pâtes → Barilla, Rummo ; eau gazeuse → Perrier, Badoit…), car beaucoup de libellés de tickets et de produits ne portent que la marque.

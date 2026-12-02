@@ -27,6 +27,13 @@ service cloud.firestore {
       }
     }
 
+    // Repas envoyés par Macroc : reflex_foyers/{foyer}/demandes, couverts par la règle des membres ci-dessus
+
+    // ---- Macroc ----
+    match /macroc_users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
     // Ancienne version (lot 1-2) : lue une fois pour reprendre les données dans le foyer
     match /reflex/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;

@@ -13,7 +13,7 @@ import { firebaseConfig } from './firebase-config.js';
 import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
 import * as notifs from './notifs.js';
 
-const VERSION = '10.0.0';
+const VERSION = '11.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
@@ -47,8 +47,9 @@ let manquantsIds = new Set();
 function renderView() {
   const manq = store.manquants();
   manquantsIds = new Set(manq.map((m) => m.id));
-  const nDlc = store.alertesDlc(3).length;
+  const nDlc = store.alertesDlc(3).length + store.demandesEnAttente().length;
   $('#dot-dlc').hidden = !nDlc; $('#dot-dlc').textContent = nDlc;
+  if (ui.ouvrirDemandes && store.pret()) { ui.ouvrirDemandes = false; setTimeout(demandesSheet, 50); }
   const nManq = manq.filter((m) => !store.estCoche(m.id)).length; // les manquants cochés ne comptent plus
   $('#dot-manq').hidden = !nManq; $('#dot-manq').textContent = nManq;
   if (store.pret() && [...store.courses.values()].some((c) => !c.coche || !manquantsIds.has(c.denreeId))) store.nettoyerCourses(manquantsIds);
@@ -118,6 +119,7 @@ const VIEWS = {
     shell: () => `
       <header class="top"><div><h1>Reflex</h1><div class="sub" id="st-sub"></div></div><span id="sync"></span></header>
       <div class="search"><input id="st-q" type="search" placeholder="Chercher dans le stock…" autocomplete="off"></div>
+      <button class="alerte repas" id="st-dem" hidden></button>
       <button class="alerte" id="st-dlc" hidden></button>
       <div class="chips" id="st-lieux">${[['', 'Tout'], ...LIEUX.map((l) => [l.id, `${l.emoji} ${l.court}`])]
         .map(([id, t]) => `<button class="chip" data-lieu="${id}">${t}</button>`).join('')}</div>
@@ -128,10 +130,15 @@ const VIEWS = {
       $('#st-lieux').onclick = (e) => { const b = e.target.closest('[data-lieu]'); if (b) { ui.lieu = b.dataset.lieu; VIEWS.stock.update(); } };
       $('#stock-list').onclick = (e) => { const t = e.target.closest('[data-den]'); if (t) openStock(t.dataset.den); };
       $('#st-dlc').onclick = () => dlcSheet();
+      $('#st-dem').onclick = () => demandesSheet();
     },
     update() {
       $('#sync').innerHTML = syncPill();
       $$('#st-lieux .chip').forEach((c) => c.classList.toggle('on', c.dataset.lieu === ui.lieu));
+      const dems = store.demandesEnAttente();
+      const nRepas = dems.reduce((n, x) => n + (x.repas?.length || 1), 0);
+      $('#st-dem').hidden = !dems.length;
+      $('#st-dem').innerHTML = `<span>🍽️</span><span>${nRepas} repas à sortir du stock${dems.length === 1 && dems[0].nomAuteur ? ` (${esc(dems[0].nomAuteur)})` : ''}</span><span>›</span>`;
       const al = store.alertesDlc(3);
       const nbP = al.filter((a) => a.jours < 0).length;
       $('#st-dlc').hidden = !al.length;
@@ -330,7 +337,7 @@ const VIEWS = {
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 10<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 11<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
     },
   },
 
@@ -673,6 +680,105 @@ function dlcSheet() {
     };
     s.refresh = draw;
     draw();
+  });
+}
+
+// ---------- Repas envoyés par Macroc ----------
+function demandesSheet() {
+  const dems = store.demandesEnAttente();
+  if (!dems.length) return toast('Aucun repas en attente');
+  if (dems.length === 1) return demandeSheet(dems[0].id);
+  openSheet((s) => {
+    const draw = () => {
+      const ds = store.demandesEnAttente();
+      if (!ds.length) return s.close();
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">🍽️</span><div><h2>Repas à sortir du stock</h2><small>${ds.length} envoi${ds.length > 1 ? 's' : ''} depuis Macroc</small></div></div>
+        <div class="list">${ds.map((x) => `<button class="item" data-dem="${x.id}"><span class="e">🍽️</span><span class="t"><b>${esc(nomsRepas(x))}</b><small>${esc(x.nomAuteur || 'Macroc')} · envoyé le ${fmtDate(x.date, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${(x.lignes || []).length} aliment${(x.lignes || []).length > 1 ? 's' : ''}</small></span><span class="chev">›</span></button>`).join('')}</div>`;
+      s.el.querySelectorAll('[data-dem]').forEach((b) => { b.onclick = () => demandeSheet(b.dataset.dem); });
+    };
+    s.refresh = draw;
+    draw();
+  });
+}
+const nomsRepas = (x) => {
+  const rs = x.repas || [];
+  if (!rs.length) return 'Repas';
+  const dates = [...new Set(rs.map((r) => r.date).filter(Boolean))];
+  return dates.length <= 1 ? rs.map((r) => r.nom).join(', ') + (dates[0] ? ' · ' + fmtDate(dates[0]) : '') : rs.map((r) => `${r.nom} ${fmtDate(r.date)}`).join(', ');
+};
+
+function demandeSheet(id) {
+  const dem = { id, ...store.demandes.get(id) };
+  if (!dem.lignes) return;
+  const props = store.proposerSorties(dem).map((p) => ({ ...p, inclus: !!p.denreeId && p.qte > 0 }));
+  const via = { ciqual: 'Ciqual', ean: 'code-barres', nom: 'nom' };
+  openSheet((s) => {
+    const keep = () => s.el.querySelectorAll('[data-q]').forEach((inp) => { const p = props[+inp.dataset.q]; const v = parseNum(inp.value); if (v !== null) p.qte = v; });
+    const draw = () => {
+      const groupes = (dem.repas?.length ? dem.repas : [{ id: undefined, nom: 'Repas' }]).map((r) => [r, props.filter((p) => dem.repas?.length ? p.ligne.repasId === r.id : true)]);
+      const orphelins = dem.repas?.length ? props.filter((p) => !dem.repas.some((r) => r.id === p.ligne.repasId)) : [];
+      if (orphelins.length) groupes.push([{ nom: 'Autres' }, orphelins]);
+      const n = props.filter((p) => p.inclus && p.denreeId && p.qte > 0).length;
+      const ligne = (p) => {
+        const d = p.denreeId && store.denrees.get(p.denreeId);
+        const lg = p.ligne;
+        const demande = `${num(lg.quantite, 1)} ${lg.unite === 'portion' ? 'portion' + (lg.quantite > 1 ? 's' : '') : lg.unite || 'g'}`;
+        if (!d) return `<div class="dm-l off"><div class="dm-src"><b>${esc(lg.nom)}</b><small>${demande} · pas trouvé en stock</small></div><button class="chip small" data-choix="${p.i}">Choisir</button></div>`;
+        const u = p.unite;
+        return `<div class="dm-l ${p.inclus ? '' : 'off'}">
+          <button class="co-ck" data-inc="${p.i}" aria-label="Inclure"><span class="box">${p.inclus ? '✓' : ''}</span></button>
+          <div class="dm-src"><b>${esc(lg.nom)}</b><small>${demande} dans Macroc</small>
+            <button class="dm-den" data-choix="${p.i}"><span class="e">${emo(d)}</span>${esc(d.nom)} <span class="src">${via[p.via] || 'choisi'}</span></button>
+            <small>${p.cuit ? 'pesé cuit → sec ÷ 2,5 · ' : ''}${u === 'u' ? `${num(p.dispo, 1)} u` : fmtQte(p.dispo, u)} en stock${p.qte > p.dispo + 1e-6 ? ' · <b style="color:var(--bad)">pas assez</b>' : ''}</small></div>
+          <label class="dm-q"><input data-q="${p.i}" inputmode="decimal" value="${num(p.qte, 2).replace(/\s/g, '')}"><span>${u === 'u' ? 'u' : u}</span></label></div>`;
+      };
+      s.el.innerHTML = `<div class="sheet-head"><span class="e">🍽️</span><div><h2>${esc(nomsRepas(dem))}</h2><small>Envoyé par ${esc(dem.nomAuteur || 'Macroc')} le ${fmtDate(dem.date, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</small></div></div>
+        ${groupes.map(([r, ps]) => ps.length ? `<div class="group-title">${esc(r.nom)}${r.date ? ' · ' + fmtDate(r.date, { weekday: 'short', day: 'numeric', month: 'short' }) : ''}</div><div class="card dm">${ps.map(ligne).join('')}</div>` : '').join('')}
+        <p class="hint" style="margin:6px 20px">Reflex propose la denrée en stock (code Ciqual, code-barres, puis nom) et convertit la quantité. Corrige ce qui ne va pas avant de valider.</p>
+        <div class="actions"><button class="btn danger" data-ref>Refuser</button><button class="btn primary" data-ok ${n ? '' : 'disabled'}>Sortir ${n} aliment${n > 1 ? 's' : ''}</button></div>`;
+      s.el.querySelectorAll('[data-inc]').forEach((b) => { b.onclick = () => { keep(); const p = props[+b.dataset.inc]; p.inclus = !p.inclus; draw(); }; });
+      s.el.querySelectorAll('[data-q]').forEach((inp) => { inp.onchange = () => { keep(); draw(); }; });
+      s.el.querySelectorAll('[data-choix]').forEach((b) => { b.onclick = () => { keep(); choisirEnStock(props[+b.dataset.choix].ligne.nom, (did) => {
+        const p = props[+b.dataset.choix];
+        const disp = store.lotsDe(did).filter((l) => !l.entame).reduce((t, l) => t + l.qte, 0);
+        Object.assign(p, store.quantitePour(did, p.ligne, disp), { denreeId: did, via: 'choisi', dispo: disp, inclus: true });
+        draw();
+      }); }; });
+      s.el.querySelector('[data-ref]').onclick = async () => {
+        if (!await askConfirm('Refuser cet envoi ? Rien ne sortira du stock.', 'Refuser', true)) return;
+        store.traiterDemande(id, [], 'refusee', prenomMoi()); s.close(); toast('Envoi refusé');
+      };
+      s.el.querySelector('[data-ok]').onclick = () => {
+        keep();
+        const sorties = props.filter((p) => p.inclus && p.denreeId && p.qte > 0).map((p) => ({ denreeId: p.denreeId, qte: p.qte, apprendre: p.via === 'choisi' ? p.ligne.nom : undefined }));
+        const nb = store.traiterDemande(id, sorties, 'validee', prenomMoi());
+        s.close(); vibrate(20); toast(`${nb} aliment${nb > 1 ? 's' : ''} sorti${nb > 1 ? 's' : ''} du stock`);
+      };
+    };
+    // envoi traité sur un autre téléphone pendant la relecture
+    s.refresh = () => { if (store.demandes.get(id)?.statut !== 'attente') { s.close(); toast('Envoi déjà traité'); } };
+    draw();
+  });
+}
+const prenomMoi = () => (fbUser?.displayName || fbUser?.email || '').split(/[ @]/)[0] || undefined;
+
+// Choix d'une denrée présente en stock
+function choisirEnStock(nom, cb) {
+  openSheet((s) => {
+    const premier = norm(nom).split(/\s+/).find((t) => t.length >= 3) || '';
+    const draw = (q) => {
+      const nq = norm(q);
+      const ds = store.stock('').filter((a) => !nq || norm(a.denree.nom).includes(nq)).slice(0, 30);
+      s.el.querySelector('#cs-list').innerHTML = ds.length
+        ? `<div class="list">${ds.map((a) => `<button class="item" data-d="${a.id}"><span class="e">${emo(a.denree)}</span><span class="t"><b>${esc(a.denree.nom)}</b><small>${chemin(a.denree.cat2)}</small></span></button>`).join('')}</div>`
+        : '<p class="hint" style="margin:12px 20px">Aucune denrée en stock ne correspond.</p>';
+      s.el.querySelectorAll('[data-d]').forEach((b) => { b.onclick = () => { s.close(); cb(b.dataset.d); }; });
+    };
+    s.el.innerHTML = `<div class="sheet-head"><span class="e">🔎</span><div><h2>Quelle denrée ?</h2><small>Pour « ${esc(nom)} »</small></div></div>
+      <div class="search" style="margin:0 0 8px"><input id="cs-q" type="search" placeholder="Chercher dans le stock…" autocomplete="off" value="${esc(premier)}"></div><div id="cs-list"></div>`;
+    const inp = s.el.querySelector('#cs-q');
+    inp.oninput = () => draw(inp.value);
+    draw(premier);
   });
 }
 
@@ -1818,6 +1924,9 @@ async function startFirebase() {
               const x = d.data() || {};
               fb.membres = (x.membres || []).map((id) => x.noms?.[id] || id);
               fb.config = x.notifs?.relais && x.notifs?.vapidPublic ? x.notifs : null;
+              // adresse de Reflex : Macroc s'en sert pour ouvrir la bonne page depuis la notification
+              const ici = location.origin + location.pathname;
+              if (premier && x.appUrl !== ici) fs.updateDoc(fs.doc(db, 'reflex_foyers', r.foyer), { appUrl: ici }).catch(() => {});
               if (premier && fb.config) notifs.rafraichir(ctxNotif()).then(majEtatNotif);
               premier = false;
               majEtatNotif();
@@ -1869,8 +1978,23 @@ function migrerCategories() {
   }
 }
 
+// Envois déjà traités depuis plus de 30 jours : retirés (Macroc a gardé sa propre trace)
+let purgeFaite = false;
+function purgerDemandes() {
+  if (purgeFaite || !store.pret()) return;
+  purgeFaite = true;
+  const limite = new Date(Date.now() - 30 * 864e5).toISOString();
+  const vieux = [...store.demandes].filter(([, x]) => x.statut !== 'attente' && (x.traiteLe || x.date || '') < limite).map(([id]) => ({ type: 'del', col: 'demandes', id }));
+  if (vieux.length) store.backend.commit(vieux);
+}
+
 function init() {
-  if (location.hash === '#historique') { ui.tab = 'historique'; history.replaceState(history.state, '', location.pathname); }
+  const lireHash = () => {
+    if (location.hash === '#historique') { ui.tab = 'historique'; history.replaceState(history.state, '', location.pathname); render(); }
+    if (location.hash === '#demandes') { ui.tab = 'stock'; ui.ouvrirDemandes = true; history.replaceState(history.state, '', location.pathname); render(); }
+  };
+  lireHash();
+  window.addEventListener('hashchange', lireHash);
   $('#tabs').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'fab') return openEntree();
@@ -1880,6 +2004,7 @@ function init() {
   bindEntree();
   store.onChange((col) => {
     if (col === 'denrees') { migrerCategories(); migrerIcones(); }
+    if (col === 'demandes') purgerDemandes();
     if (col === 'marques') setMarquesApprises(new Map([...store.marques].filter(([, m]) => Object.keys(m.denrees || {}).some((i) => store.denrees.has(i)))));
     if (col === 'abreviations') setAbreviations(Object.fromEntries([...store.abreviations].map(([k, v]) => [k, v.vers])));
     render();

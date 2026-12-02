@@ -319,3 +319,21 @@ h1, h2, h3 { margin: 0; }
 .co-item.done b { text-decoration: line-through; }
 .tag.marque { background: #e6ebfa; color: #24366f; margin-left: 4px; text-transform: capitalize; }
 .auto { font-size: 10.5px; font-weight: 700; color: #24366f; background: #e6ebfa; border-radius: 99px; padding: 1px 6px; margin-left: 2px; white-space: nowrap; }
+
+/* Repas envoyés par Macroc */
+.alerte.repas { background: #e6ebfa; color: #24366f; }
+.card.dm { padding: 4px 6px; }
+.dm-l { display: flex; align-items: center; gap: 4px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.dm-l:last-child { border-bottom: 0; }
+.dm-l.off { opacity: .55; }
+.dm-l.off .dm-src { padding-left: 8px; }
+.dm-src { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dm-src small { color: var(--mute); font-size: 12.5px; }
+.dm-l:not(.off) .co-ck .box { background: var(--nuit); border-color: var(--nuit); }
+.dm-den { display: inline-flex; align-self: flex-start; flex-wrap: wrap; align-items: center; gap: 6px; text-align: left; font-weight: 600; color: var(--nuit); padding: 2px 0; }
+.dm-den .e { width: 24px; height: 24px; display: grid; place-items: center; font-size: 18px; }
+.dm-den .e .ico { width: 24px; height: 24px; }
+.dm-den .src { margin-left: 2px; }
+.dm-q { display: flex; align-items: center; gap: 4px; flex: none; }
+.dm-q input { width: 68px; padding: 9px 8px; border-radius: 10px; border: 1px solid var(--line); text-align: right; font-size: 15px; }
+.dm-q span { color: var(--mute); font-size: 13px; width: 18px; }

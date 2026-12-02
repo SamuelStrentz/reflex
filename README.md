@@ -2,6 +2,15 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 11 : repas envoyés par Macroc
+
+- Macroc dépose ses repas cochés dans `reflex_foyers/{foyer}/demandes/{id}` (même projet Firebase, même compte Google) :
+  `{ source: "macroc", auteur, nomAuteur, date, statut: "attente", repas: [{ id, nom, date }], lignes: [{ repasId, nom, ciqual, ean, quantite, unite: "g" | "ml" | "portion" }] }`.
+- Reflex affiche un bandeau « N repas à sortir du stock » (et les compte dans la pastille de l'onglet Stock). L'écran de relecture propose, pour chaque aliment, la denrée en stock : code Ciqual, puis code-barres, puis nom (même méthode que les tickets). Les quantités sont converties : grammes → unités avec le poids unitaire des lots (œufs, steaks…), pâtes, riz, semoule et légumineuses pesés cuits → poids sec (÷ 2,5). Chaque ligne peut être décochée, corrigée ou reliée à une autre denrée.
+- Validation : sorties de stock (motif « repas »), puis `statut` passe à `validee` (avec `bilan`, `traiteLe`, `traitePar`) ou `refusee`. Les envois traités sont effacés après 30 jours.
+- Notification : envoyée par Macroc via le relais Cloudflare, vers tous les téléphones abonnés du foyer ; un clic ouvre Reflex sur `#demandes`. Reflex écrit son adresse dans le document du foyer (`appUrl`) pour que Macroc sache quoi ouvrir.
+- Règles Firestore : rien de nouveau pour `demandes` (règle des membres du foyer) ; `firestore.rules` contient aussi le bloc `macroc_users`.
+
 ## Lot 10 : dates automatiques (DLC, DDM, DCR)
 
 - **Calcul automatique** (`js/conservation.js`) : chaque sous-catégorie a une durée de conservation selon le lieu (frigo, congélateur, placard) et l'état (fermé, ouvert, décongelé), affinée par le nom pour une vingtaine de cas (viande hachée, lait UHT ou frais, fromages à pâte dure, râpé, jambon, saucisson, pain de mie, confiture, café, pommes de terre…). Type affiché : DLC (périssables), DDM (épicerie, boissons, surgelés) ou DCR (produits bruts, pain, œufs, restes). Pas de date pour le sel, le sucre, le miel, le vinaigre, les spiritueux et le non alimentaire.
@@ -163,6 +172,7 @@ js/icones.js          association automatique denrée → icône, recherche d'ic
 | `mouvements` | journal : entrée, sortie, correction, perte avec motif (pour les stats) |
 | `courses` | manquants cochés : `denreeId`, `coche`, date (retirés à l'entrée de stock) |
 | `marques` | marque apprise → `denrees` { id : nombre d'achats } |
+| `demandes` | repas envoyés par Macroc, à valider en sorties de stock |
 | `libelles` | libellé de ticket exact → denrée, appris au fil des tickets |
 | `abreviations` | abréviation apprise → mot complet (ex. `chcl` → chocolat) |
 | `abonnements` | téléphones abonnés aux notifications (adresse Web Push, membre, appareil) |

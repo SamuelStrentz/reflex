@@ -1,11 +1,12 @@
 // Couche de données : même API en mode local (localStorage) et en mode Firebase (Firestore, hors-ligne natif)
 import { uid, clean } from './util.js';
-import { defaultsFor, VERSION_CATEGORIES } from './categories.js';
-import { aliasDe, abreviationsDe } from './ticket.js';
+import { defaultsFor, VERSION_CATEGORIES, norm as normTxt } from './categories.js';
+const SECS_CUITS = new Set(['pates', 'riz', 'cereales', 'legumineuses']);
+import { aliasDe, abreviationsDe, preparerCandidats, trouverDenree } from './ticket.js';
 import { dlcDe, suivreLot } from './conservation.js';
 import { marquesDans, marqueDuProduit, marqueIgnoree } from './marques.js';
 
-const COLS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles', 'abreviations', 'marques'];
+const COLS = ['denrees', 'lots', 'entrees', 'eans', 'courses', 'libelles', 'abreviations', 'marques', 'demandes'];
 export const cleLibelle = (l) => l.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 120) || '_';
 
 // ---------- Backends ----------
@@ -64,7 +65,7 @@ class FirebaseBackend {
 // ---------- Store ----------
 export const store = {
   backend: null,
-  denrees: new Map(), lots: new Map(), entrees: new Map(), eans: new Map(), courses: new Map(), libelles: new Map(), abreviations: new Map(), marques: new Map(),
+  denrees: new Map(), lots: new Map(), entrees: new Map(), eans: new Map(), courses: new Map(), libelles: new Map(), abreviations: new Map(), marques: new Map(), demandes: new Map(),
   _cbs: new Set(),
   onChange(cb) { this._cbs.add(cb); },
   _emit(col) { for (const cb of this._cbs) cb(col); },
@@ -143,6 +144,73 @@ export const store = {
     for (const [id, c] of this.courses) if (!c.coche || !manquantsIds.has(c.denreeId)) ops.push({ type: 'del', col: 'courses', id });
     if (ops.length) this.backend.commit(ops);
   },
+  // ----- Repas envoyés par Macroc : sorties de stock à valider -----
+  // reflex_foyers/{foyer}/demandes/{id} = { source, auteur, nomAuteur, date, statut: attente|validee|refusee,
+  //   repas: [{ id, nom, date }], lignes: [{ repasId, nom, ciqual, ean, quantite, unite: g|ml|portion }] }
+  demandesEnAttente() {
+    return [...this.demandes.entries()].filter(([, x]) => x.statut === 'attente').map(([id, x]) => ({ id, ...x }))
+      .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  },
+  // Propose, pour chaque ligne du repas, la denrée en stock et la quantité à sortir (dans l'unité de la denrée)
+  proposerSorties(dem) {
+    const dispo = new Map(); // denrées présentes : id → quantité retirable (hors lots entamés)
+    for (const l of this.lots.values()) {
+      if (l.qte <= 1e-6 || !this.denrees.has(l.denreeId)) continue;
+      dispo.set(l.denreeId, (dispo.get(l.denreeId) || 0) + (l.entame ? 0 : l.qte));
+    }
+    const enStock = new Map([...this.denrees].filter(([id]) => dispo.has(id)));
+    const cands = preparerCandidats(enStock, []);
+    return (dem.lignes || []).map((lg, i) => {
+      let id = null, via = null;
+      if (lg.ciqual != null && lg.ciqual !== '') {
+        id = [...enStock].find(([, d]) => d.ciqual != null && String(d.ciqual) === String(lg.ciqual))?.[0] || null;
+        if (id) via = 'ciqual';
+      }
+      if (!id && lg.ean) { const e = this.eans.get(String(lg.ean)); if (e && enStock.has(e.denreeId)) { id = e.denreeId; via = 'ean'; } }
+      if (!id && lg.nom) { const t = trouverDenree(lg.nom, cands); if (t?.type === 'denree') { id = t.id; via = 'nom'; } }
+      return { i, ligne: lg, ...this.quantitePour(id, lg, dispo.get(id) || 0), denreeId: id, via, dispo: id ? dispo.get(id) || 0 : 0 };
+    });
+  },
+  // Quantité Macroc (g, ml ou portion) convertie dans l'unité de la denrée
+  quantitePour(denreeId, lg, dispo) {
+    const d = this.denrees.get(denreeId);
+    if (!d) return { qte: 0, unite: null };
+    const unite = this.uniteDe(d);
+    const q = +lg.quantite || 0;
+    let qte;
+    if (unite === 'u') {
+      if (lg.unite === 'portion') qte = q;
+      else {
+        const pus = this.lotsDe(denreeId).map((l) => l.poidsUnitaire).filter((x) => x > 0);
+        const pu = pus.length ? pus.reduce((a, b) => a + b, 0) / pus.length : (d.poidsUnitaire || 100);
+        qte = Math.max(0.5, Math.round((q / pu) * 2) / 2);
+      }
+    } else qte = lg.unite === 'portion' ? 0 : q;
+    // Pâtes, riz, semoule, légumineuses pesés cuits dans Macroc : stockés secs (environ 2,5 fois moins lourds)
+    let cuit = false;
+    if (unite === 'g' && SECS_CUITS.has(d.cat2) && /\bcuit/.test(normTxt(lg.nom)) && !/\bcuit/.test(normTxt(d.nom))) { qte = Math.round(q / 2.5); cuit = true; }
+    return { qte: Math.round(qte * 100) / 100, unite, cuit, manque: qte > dispo + 1e-6 };
+  },
+  // Validation : sorties effectuées puis demande close (statut, bilan)
+  traiterDemande(id, sorties, statut, par) {
+    const dem = this.demandes.get(id); if (!dem) return 0;
+    let n = 0;
+    const bilan = [];
+    if (statut === 'validee') for (const s of sorties) {
+      if (!s.denreeId || !(s.qte > 0)) continue;
+      const pris = this.sortie(s.denreeId, s.qte, 'sortie', 'repas');
+      // denrée choisie à la main : le nom Macroc devient un alias, reconnu la fois suivante
+      if (s.apprendre) {
+        const d = this.denrees.get(s.denreeId);
+        const al = d?.alias || [];
+        if (d && !al.some((a) => normTxt(a) === normTxt(s.apprendre))) this.setAlias(s.denreeId, [...al, s.apprendre]);
+      }
+      if (pris) { n++; bilan.push({ denreeId: s.denreeId, nom: this.denrees.get(s.denreeId)?.nom, qte: pris, unite: this.uniteDe(this.denrees.get(s.denreeId)) }); }
+    }
+    this.backend.commit([{ type: 'set', col: 'demandes', id, data: clean({ ...dem, statut, traiteLe: new Date().toISOString(), traitePar: par || undefined, bilan: bilan.length ? bilan : undefined }) }]);
+    return n;
+  },
+
   // Marques apprises : marque → denrées achetées sous cette marque
   lierMarque(cle, denreeId) {
     const m = this.marques.get(cle) || {};

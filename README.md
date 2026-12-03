@@ -2,6 +2,13 @@
 
 Gestion du stock de nourriture de la maison. PWA mobile, synchronisée entre nos deux téléphones via Firebase.
 
+## Lot 12 : doublons, contenant à la relecture, partage de ticket
+
+- **Priorité aux denrées existantes** : quand une entrée plus précise du référentiel (« Beurre doux AOP ») contient entièrement une denrée du catalogue de la même famille (« Beurre »), c'est la denrée du catalogue qui est retenue (ticket et scan). Le libellé devient un alias ; le seuil, les lots et l'historique restent sur la même denrée. Au scan, un lien permet quand même de créer la denrée précise.
+- **Fusionner avec…** (fiche d'une denrée) : lots (convertis si les unités diffèrent), codes-barres, libellés appris, marques, coches de courses et lignes d'historique passent sur la denrée cible ; le nom fusionné devient un alias, le seuil et le code Ciqual sont repris s'il en manquait. Les anciens identifiants sont gardés dans `fusions` (mouvements passés).
+- **Mode modifiable** : à la relecture d'un ticket, chaque ligne peut être comptée à l'unité, au poids (g) ou au volume (ml), avec la contenance (ex. sac de pommes de terre de 1,5 kg). Pour une denrée existante, son mode change à la validation et ses lots sont convertis. Le mode se change aussi dans la fiche d'une denrée, même avec du stock (conversion des lots).
+- **Partage vers Reflex** (Android, appli installée) : « Partager » une photo de ticket → Reflex s'ouvre sur l'entrée de stock et lance la lecture. Web Share Target (`share_target` du manifeste, interception de `./partage` par le service worker).
+
 ## Lot 11 : repas envoyés par Macroc
 
 - Macroc dépose ses repas cochés dans `reflex_foyers/{foyer}/demandes/{id}` (même projet Firebase, même compte Google) :

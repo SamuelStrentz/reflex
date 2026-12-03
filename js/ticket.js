@@ -1,4 +1,5 @@
 import { marquesDans, sansMarques } from './marques.js';
+import { cat2 as sousCat } from './categories.js';
 // Lecture des tickets de caisse : OCR (Tesseract, hors ligne) puis interprétation
 import { norm } from './categories.js';
 
@@ -334,7 +335,7 @@ function trouverBrut(libelle, candidats) {
   const lt = tokensLibelle(libelle);
   if (!lt.length) return null;
   const ltStr = lt.join(' ');
-  let best = null;
+  let best = null, gen = null;
   for (const c of candidats) {
     if (!lt.some((t) => correspond(t, c.toks[0]))) continue; // le nom principal doit apparaître
     // hors premier mot, un début de 2 lettres suffit (« POMM DE TE » → pomme de terre)
@@ -346,8 +347,16 @@ function trouverBrut(libelle, candidats) {
     let score = 0.45 * candCov + 0.35 * labCov + 0.2 * d + (c.type === 'denree' ? 0.05 : 0) + (c.alias ? 0.05 : 0);
     if (candCov < 0.99) score -= 0.15;
     if (!best || score > best.score || (score === best.score && c.nom.length < best.nom.length)) best = { ...c, score, candCov };
+    // denrée du catalogue entièrement présente dans le libellé (« Beurre » dans « BEURRE AOP DOUX »)
+    if (c.type === 'denree' && candCov >= 0.99 && (!gen || score > gen.score)) gen = { ...c, score, candCov };
   }
   if (!best) return null;
+  // Une entrée plus précise du référentiel ne doit pas créer un doublon d'une denrée existante de la même famille :
+  // on garde la denrée (le seuil, les lots et l'historique restent au même endroit)
+  if (best.type === 'ref' && gen && gen.toks.every((t) => best.toks.some((bt) => correspond(t, bt)))
+    && sousCat(gen.cat2)?.parent?.id === sousCat(best.cat2)?.parent?.id) {
+    return { ...gen, score: Math.max(gen.score, 0.6), generique: true };
+  }
   const seuil = best.candCov >= 0.99 ? 0.55 : 0.6;
   return best.score >= seuil ? best : null;
 }

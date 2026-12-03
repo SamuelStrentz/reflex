@@ -15,8 +15,9 @@ Toutes les idées évoquées, rangées par lot. On pioche dedans au fil des vers
 - Lot 9 : base commune de marques et marques apprises (tickets, scans), courses réduites aux manquants à cocher.
 - Lot 10 : dates automatiques (DLC, DDM, DCR) selon la denrée, le lieu et l'état, désactivables dans les réglages.
 - Lot 11 : repas envoyés par Macroc, relus et validés en sorties de stock (aliment relié à la main = alias appris ; pesé cuit → sec).
+- Lot 12 : priorité aux denrées existantes, fusion de doublons, mode et contenance modifiables à la relecture du ticket, partage d'une photo de ticket vers Reflex.
 
-## Prochain lot : version PC et statistiques
+## Lot 13 : version PC et statistiques
 - Même base, mise en page grand écran : tableaux, filtres, édition en masse du catalogue.
 - Statistiques depuis le journal `mouvements` : fréquence de consommation par denrée, durée de vie moyenne d'un contenant, évolution du stock, dépenses par catégorie, par mois et par magasin, taux de perte.
 

@@ -1,6 +1,6 @@
 // Couche de données : même API en mode local (localStorage) et en mode Firebase (Firestore, hors-ligne natif)
 import { uid, clean } from './util.js';
-import { defaultsFor, VERSION_CATEGORIES, norm as normTxt } from './categories.js';
+import { defaultsFor, VERSION_CATEGORIES, norm as normTxt, poidsUnitaireFor } from './categories.js';
 const SECS_CUITS = new Set(['pates', 'riz', 'cereales', 'legumineuses']);
 import { aliasDe, abreviationsDe, preparerCandidats, trouverDenree } from './ticket.js';
 import { dlcDe, suivreLot } from './conservation.js';
@@ -229,6 +229,44 @@ export const store = {
 
   delEan(ean) { this.backend.commit([{ type: 'del', col: 'eans', id: ean }]); },
 
+  // ----- Changement de mode (à l'unité ↔ au contenant, g ↔ ml) avec conversion des lots -----
+  opsChangerMode(id, mode, unite) {
+    const d0 = this.denrees.get(id);
+    const d = { ...d0, mode };
+    if (mode === 'unite') { delete d.unite; d.poidsUnitaire ||= poidsUnitaireFor(d.nom, d.cat2); } else { d.unite = unite || 'g'; }
+    const vers = mode === 'unite' ? 'u' : d.unite;
+    const pu = d.poidsUnitaire || poidsUnitaireFor(d.nom, d.cat2);
+    const ops = [{ type: 'set', col: 'denrees', id, data: clean(d) }];
+    for (const [lid, l] of this.lots) if (l.denreeId === id && l.unite !== vers) ops.push({ type: 'set', col: 'lots', id: lid, data: clean(convertirLot(l, vers, pu)) });
+    return { ops, d };
+  },
+  changerMode(id, mode, unite) { const { ops } = this.opsChangerMode(id, mode, unite); this.backend.commit(ops); },
+
+  // ----- Fusion de deux denrées : tout ce qui concerne src passe sur dst, puis src est supprimée -----
+  fusionner(src, dst) {
+    const a = this.denrees.get(src), b = this.denrees.get(dst);
+    if (!a || !b || src === dst) return 0;
+    const ops = [];
+    const vers = this.uniteDe(b);
+    const pu = b.poidsUnitaire || poidsUnitaireFor(b.nom, b.cat2);
+    let n = 0;
+    for (const [id, l] of this.lots) if (l.denreeId === src) { n++; ops.push({ type: 'set', col: 'lots', id, data: clean({ ...convertirLot(l, vers, pu), denreeId: dst }) }); }
+    for (const [id, x] of this.eans) if (x.denreeId === src) ops.push({ type: 'set', col: 'eans', id, data: { ...x, denreeId: dst, contenance: vers === 'u' ? undefined : x.contenance, nb: vers === 'u' ? x.nb || 1 : undefined } });
+    for (const [id, x] of this.libelles) if (x.denreeId === src) ops.push({ type: 'set', col: 'libelles', id, data: clean({ ...x, denreeId: dst, contenance: vers === 'u' ? undefined : x.contenance }) });
+    for (const [id, e] of this.entrees) if ((e.lignes || []).some((lg) => lg.denreeId === src)) ops.push({ type: 'set', col: 'entrees', id, data: { ...e, lignes: e.lignes.map((lg) => lg.denreeId === src ? { ...lg, denreeId: dst } : lg) } });
+    for (const [id, m] of this.marques) if (m.denrees?.[src]) {
+      const denrees = { ...m.denrees, [dst]: (m.denrees[dst] || 0) + m.denrees[src] }; delete denrees[src];
+      ops.push({ type: 'set', col: 'marques', id, data: { ...m, denrees } });
+    }
+    for (const [id, c] of this.courses) if (c.denreeId === src) ops.push({ type: 'del', col: 'courses', id });
+    const alias = [...new Set([...(b.alias || []), ...(a.alias || []), a.nom.toUpperCase()])].filter((x) => normTxt(x) !== normTxt(b.nom));
+    // fusions : anciens identifiants, pour relier les mouvements passés (statistiques)
+    ops.push({ type: 'set', col: 'denrees', id: dst, data: clean({ ...b, alias, seuil: b.seuil ?? a.seuil, ciqual: b.ciqual ?? a.ciqual, fusions: [...new Set([...(b.fusions || []), src, ...(a.fusions || [])])] }) });
+    ops.push({ type: 'del', col: 'denrees', id: src });
+    this.backend.commit(ops);
+    return n;
+  },
+
   // lignes : [{ denreeId | nouvelleDenree:{...}, lieu, nb, contenance, poidsTotal, prix, dlc, ean, eanNom }]
   validerEntree(lignes, magasin, source) {
     const now = new Date().toISOString();
@@ -237,10 +275,18 @@ export const store = {
     const snap = [];
     let total = 0;
     const crees = new Map(); // denrées créées dans cette entrée (évite les doublons)
+    const convertis = new Set();
     const appris = [];
     for (const lg of lignes) {
       let denreeId = lg.denreeId;
       let d = denreeId ? (this.denrees.get(denreeId) || crees.get(denreeId)?.d) : null;
+      // mode corrigé à la relecture du ticket (ex. pommes de terre à l'unité → au poids) : la denrée et ses lots suivent
+      if (d && lg.changerMode && (d.mode !== lg.changerMode.mode || (lg.changerMode.mode === 'poids' && (d.unite || 'g') !== lg.changerMode.unite)) && !convertis.has(denreeId)) {
+        convertis.add(denreeId);
+        const r = this.opsChangerMode(denreeId, lg.changerMode.mode, lg.changerMode.unite);
+        ops.push(...r.ops);
+        d = r.d;
+      }
       if (!d && lg.nouvelleDenree) {
         const cle = lg.nouvelleDenree.nom.toLowerCase() + '|' + lg.nouvelleDenree.cat2;
         if (crees.has(cle)) ({ id: denreeId, d } = crees.get(cle));
@@ -539,4 +585,22 @@ export function agreger(d, tous) {
   const dlcTous = tous.map((l) => dlcDe(l, d)).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date));
   if (!lots.length && entames) jauge = 0.5;
   return { unite, total, nbContenants: nbContenants + (unite === 'u' ? 0 : entames), entames, jauge: Math.max(0, Math.min(1, jauge)), dlcMin: dlcTous[0]?.date || null, dlcType: dlcTous[0]?.type || null, contenance: contenances.length === 1 ? contenances[0] : null };
+}
+
+// Conversion d'un lot vers une autre unité. Unité → poids : un contenant du poids du lot ; poids → unités : selon le poids unitaire.
+export function convertirLot(l, vers, pu) {
+  if (l.unite === vers) return { ...l };
+  const n = { ...l, unite: vers };
+  if (l.unite !== 'u' && vers !== 'u') return n; // g ↔ ml : même nombre
+  if (l.unite === 'u') {
+    const p = l.poidsUnitaire || pu || 100;
+    n.qteInit = Math.round(l.qteInit * p); n.qte = Math.round(l.qte * p); n.contenance = n.qteInit || Math.round(p);
+    delete n.poidsUnitaire; delete n.poidsPese;
+    return n;
+  }
+  const p = pu || 100;
+  n.contenance = 1; n.poidsUnitaire = p;
+  n.qteInit = Math.max(1, Math.round(l.qteInit / p)); n.qte = Math.max(0.5, Math.round((l.qte / p) * 2) / 2);
+  delete n.ouvertLe;
+  return n;
 }

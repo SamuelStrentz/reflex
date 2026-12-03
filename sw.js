@@ -1,5 +1,6 @@
 // Service worker : appli utilisable hors ligne (coquille + Ciqual + SDK Firebase en cache)
-const CACHE = 'reflex-v11.0.0';
+const CACHE = 'reflex-v12.0.0';
+const PARTAGE = 'reflex-partage'; // photo de ticket partagée depuis la galerie, en attente de lecture
 const APP = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/store.js', './js/categories.js', './js/util.js', './js/off.js', './js/referentiel.js', './js/ticket.js', './js/foyer.js', './js/icones.js', './js/notifs.js', './js/migration.js', './js/marques.js', './js/conservation.js', './js/scanner.js', './js/firebase-config.js',
@@ -12,11 +13,26 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== PARTAGE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
+  // Partage Android (« Partager » → Reflex) : la photo est mise de côté, puis l'appli s'ouvre et lance la lecture du ticket
+  if (e.request.method === 'POST' && url.origin === location.origin && url.pathname.endsWith('/partage')) {
+    e.respondWith((async () => {
+      try {
+        const fd = await e.request.formData();
+        const f = fd.getAll('ticket').find((x) => x && x.size);
+        if (f) {
+          const c = await caches.open(PARTAGE);
+          await c.put('./partage-ticket', new Response(f, { headers: { 'content-type': f.type || 'image/jpeg', 'x-nom': encodeURIComponent(f.name || 'ticket.jpg') } }));
+        }
+      } catch (err) { /* rien à lire : l'appli s'ouvre normalement */ }
+      return Response.redirect(new URL('./?partage=1', self.registration.scope).href, 303);
+    })());
+    return;
+  }
   if (e.request.method !== 'GET') return;
   // SDK Firebase : cache d'abord (version figée dans l'URL)
   if (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/')) {

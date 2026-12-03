@@ -13,7 +13,7 @@ import { firebaseConfig } from './firebase-config.js';
 import { resoudreFoyer, rejoindreFoyer, normCode } from './foyer.js';
 import * as notifs from './notifs.js';
 
-const VERSION = '11.0.0';
+const VERSION = '12.0.0';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 const loadJSON = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return def; } };
@@ -64,7 +64,10 @@ function renderView() {
   $$('#tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === ui.tab));
 }
 
-const den = (lg) => (lg.denreeId ? store.denrees.get(lg.denreeId) : lg.nouvelleDenree) || { nom: '?', mode: 'poids' };
+const den = (lg) => {
+  const d = (lg.denreeId ? store.denrees.get(lg.denreeId) : lg.nouvelleDenree) || { nom: '?', mode: 'poids' };
+  return lg.changerMode ? { ...d, mode: lg.changerMode.mode, unite: lg.changerMode.mode === 'unite' ? undefined : lg.changerMode.unite } : d;
+};
 // Pictogrammes : icône de la banque si disponible, sinon émoji
 const img = (f) => `<img class="ico" src="${urlIcone(f)}" alt="" loading="lazy" decoding="async">`;
 const autoIcone = (nom, c2) => (iconesPretes() && nom ? trouverIcone(nom, cat2(c2)?.parent.id) : null);
@@ -337,7 +340,7 @@ const VIEWS = {
         <div class="set-title">Sauvegarde</div>
         <div class="set"><button data-act="export"><span>⬇️</span><span class="t">Exporter les données (JSON)</span></button><button data-act="import"><span>⬆️</span><span class="t">Importer une sauvegarde</span></button></div>
         <div class="set-title">À propos</div>
-        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 11<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
+        <div class="set"><div><span class="t">Reflex ${VERSION} · lot 12<small>Produits : Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL) · Denrées brutes : table Ciqual 2025 de l'Anses · Lecture des tickets : Tesseract · Pictogrammes : banque de Noémie</small></span></div></div>`);
     },
   },
 
@@ -683,6 +686,39 @@ function dlcSheet() {
   });
 }
 
+// ---------- Fusion de deux denrées ----------
+function fusionSheet(src, apres) {
+  const a = store.denrees.get(src);
+  if (!a) return;
+  openSheet((s) => {
+    const premier = norm(a.nom).split(/\s+/).find((t) => t.length >= 3) || '';
+    const draw = (q) => {
+      const nq = norm(q);
+      const proches = [...store.denrees.entries()].filter(([id, d]) => id !== src && (!nq || norm(d.nom).includes(nq) || (d.alias || []).some((x) => norm(x).includes(nq))))
+        .sort((x, y) => (y[1].cat2 === a.cat2) - (x[1].cat2 === a.cat2) || x[1].nom.localeCompare(y[1].nom, 'fr')).slice(0, 30);
+      s.el.querySelector('#fu-list').innerHTML = proches.length
+        ? `<div class="list">${proches.map(([id, d]) => `<button class="item" data-d="${id}"><span class="e">${emo(d)}</span><span class="t"><b>${esc(d.nom)}</b><small>${chemin(d.cat2)}${d.seuil ? ' · seuil ' + num(d.seuil, 1) : ''}</small></span></button>`).join('')}</div>`
+        : '<p class="hint" style="margin:12px 20px">Aucune denrée ne correspond.</p>';
+      s.el.querySelectorAll('[data-d]').forEach((b) => { b.onclick = async () => {
+        const dst = b.dataset.d, bd = store.denrees.get(dst);
+        const nLots = store.lotsDe(src).filter((l) => l.qte > 0).length;
+        const conv = store.uniteDe(a) !== store.uniteDe(bd);
+        const msg = `Fusionner « ${a.nom} » dans « ${bd.nom} » ?${nLots ? ` ${nLots} lot${nLots > 1 ? 's' : ''} ${nLots > 1 ? 'passent' : 'passe'} sur « ${bd.nom} »${conv ? ` (${store.uniteDe(bd) === 'u' ? 'converti en unités' : 'converti au poids'})` : ''}.` : ''} « ${a.nom} » devient un alias de « ${bd.nom} ».`;
+        if (!await askConfirm(msg, 'Fusionner')) return;
+        const n = store.fusionner(src, dst);
+        s.close(); apres?.();
+        toast(`Fusionné dans « ${bd.nom} »${n ? ` · ${n} lot${n > 1 ? 's' : ''}` : ''}`);
+        setTimeout(() => openStock(dst), 150);
+      }; });
+    };
+    s.el.innerHTML = `<div class="sheet-head"><span class="e">🔗</span><div><h2>Fusionner « ${esc(a.nom)} »</h2><small>Dans quelle denrée ?</small></div></div>
+      <div class="search" style="margin:0 0 8px"><input id="fu-q" type="search" placeholder="Chercher une denrée…" autocomplete="off" value="${esc(premier)}"></div><div id="fu-list"></div>`;
+    const inp = s.el.querySelector('#fu-q');
+    inp.oninput = () => draw(inp.value);
+    draw(premier);
+  });
+}
+
 // ---------- Repas envoyés par Macroc ----------
 function demandesSheet() {
   const dems = store.demandesEnAttente();
@@ -881,11 +917,11 @@ function editDenree(id) {
             <span class="grow hint" style="margin:0">${f.iconeAuto === false ? 'Choisie à la main' : 'Automatique (selon le nom)'}</span>
             ${f.iconeAuto === false ? '<button type="button" class="link" data-icoauto>Auto</button>' : ''}<button type="button" class="btn" data-ico>Changer</button></div></div>
           <label class="field"><span>Catégorie</span>${catSelect(f.cat2)}</label>
-          <div class="field"><span>Saisie</span><div class="seg" id="f-mode"><button type="button" data-m="poids" class="${f.mode === 'poids' ? 'on' : ''}" ${aDuStock ? 'disabled' : ''}>Au contenant</button><button type="button" data-m="unite" class="${f.mode === 'unite' ? 'on' : ''}" ${aDuStock ? 'disabled' : ''}>À l'unité</button></div>
-          ${aDuStock ? '<p class="hint">Le mode de saisie se change quand la denrée n\'est plus en stock.</p>' : ''}</div>
+          <div class="field"><span>Saisie</span><div class="seg" id="f-mode"><button type="button" data-m="poids" class="${f.mode === 'poids' ? 'on' : ''}">Au contenant</button><button type="button" data-m="unite" class="${f.mode === 'unite' ? 'on' : ''}">À l'unité</button></div>
+          ${aDuStock && (f.mode !== ex.mode || (f.mode === 'poids' && (f.unite || 'g') !== (ex.unite || 'g'))) ? '<p class="hint">Le stock actuel sera converti à l\'enregistrement.</p>' : ''}</div>
           ${f.mode === 'unite'
             ? `<label class="field"><span>Poids moyen d'une unité (g)</span><input id="f-pu" inputmode="decimal" value="${f.poidsUnitaire ?? poidsUnitaireFor(f.nom, f.cat2)}"></label>`
-            : `<div class="field"><span>Unité</span><div class="seg" id="f-unite"><button type="button" data-u="g" class="${f.unite !== 'ml' ? 'on' : ''}" ${aDuStock ? 'disabled' : ''}>Grammes</button><button type="button" data-u="ml" class="${f.unite === 'ml' ? 'on' : ''}" ${aDuStock ? 'disabled' : ''}>Millilitres</button></div></div>`}
+            : `<div class="field"><span>Unité</span><div class="seg" id="f-unite"><button type="button" data-u="g" class="${f.unite !== 'ml' ? 'on' : ''}">Grammes</button><button type="button" data-u="ml" class="${f.unite === 'ml' ? 'on' : ''}">Millilitres</button></div></div>`}
           <div class="field"><span>Lieu par défaut</span>${segLieu(f.lieu || defaultsFor(f.cat2).lieu)}</div>
           <div class="field"><span>Alias (autres écritures sur les tickets)</span>
             <div class="wrap">${(f.alias || []).map((a, i) => `<span class="chip small alias">${esc(a)}<button type="button" data-delalias="${i}" aria-label="Retirer">✕</button></span>`).join('') || '<span class="hint" style="margin:0">Aucun pour l\'instant : ils s\'ajoutent à chaque ticket validé.</span>'}</div>
@@ -899,7 +935,10 @@ function editDenree(id) {
           <p class="hint">Un ticket qui ne porte que la marque (« BADOIT 1L ») sera reconnu comme cette denrée.</p></div>` : ''}
         ${id ? `<div class="card"><h4>Codes-barres associés</h4>${eans.map(([e, m]) => `<div class="lot"><span class="t">${e}<small>${esc(m.nomProduit || '')}${m.contenance ? ' · ' + fmtQte(m.contenance, f.unite || 'g') : ''}${m.nb ? ' · ' + m.nb + ' u' : ''}</small></span><button class="icon" data-delean="${e}">✕</button></div>`).join('')}
           <button class="link" data-addean>📷 Associer un code-barres</button></div>` : ''}
+        ${ex ? `<div class="card"><h4>Doublon ?</h4><button class="btn block" data-fusion>🔗 Fusionner avec une autre denrée…</button>
+          <p class="hint">Les lots, codes-barres, alias, marques et l'historique de « ${esc(ex.nom)} » passent sur la denrée choisie, puis « ${esc(ex.nom)} » disparaît du catalogue.</p></div>` : ''}
         <div class="actions">${ex ? '<button class="btn danger" data-del>Supprimer</button>' : '<button class="btn" data-n>Annuler</button>'}<button class="btn primary" data-y>Enregistrer</button></div>`;
+      s.el.querySelector('[data-fusion]')?.addEventListener('click', () => fusionSheet(id, () => s.close()));
       const keep = () => { f.nom = $('#f-nom').value; f.cat2 = $('#f-cat').value; const pu = $('#f-pu'); if (pu) f.poidsUnitaire = parseNum(pu.value); f.seuil = parseNum($('#f-seuil').value); };
       s.el.querySelector('[data-addean]')?.addEventListener('click', async () => {
         keep();
@@ -954,6 +993,12 @@ function editDenree(id) {
             .then((ok) => { if (ok) { const n = store.deplacer(id, data.lieu); toast(`${n} lot${n > 1 ? 's' : ''} déplacé${n > 1 ? 's' : ''}`); } });
         }
         if (data.mode === 'unite') delete data.unite; else delete data.poidsUnitaire;
+        // changement de mode avec du stock : les lots sont convertis (unités ↔ poids, g ↔ ml)
+        if (ex && aDuStock && (data.mode !== ex.mode || (data.mode === 'poids' && (data.unite || 'g') !== (ex.unite || 'g')))) {
+          const pu = data.poidsUnitaire;
+          store.changerMode(id, data.mode, data.unite);
+          if (pu) data.poidsUnitaire = pu;
+        }
         store.saveDenree(id, data);
         s.close(); toast(ex ? 'Denrée mise à jour' : 'Denrée créée');
       };
@@ -1203,7 +1248,7 @@ function ligneSheet(opts) {
       s.el.innerHTML = `
         <div class="sheet-head"><span class="e">${nv ? picNom(d.nom, d.cat2, d.icone) : emo(d)}</span><div><h2>${nv ? (d.nom ? esc(d.nom) : 'Nouvelle denrée') : esc(d.nom)}</h2>
           <small>${nv ? 'Nouvelle denrée · ' : ''}${d.cat2 ? chemin(d.cat2) : ''}${f.eanNom ? `<br>📷 ${esc(f.eanNom)}` : (f.ean ? `<br>📷 ${f.ean}` : '')}</small></div></div>
-        ${opts.info ? `<div class="banner" style="margin:0 0 10px">${esc(opts.info)}</div>` : ''}
+        ${opts.info ? `<div class="banner" style="margin:0 0 10px">${esc(opts.info)}${opts.alternative && f.denreeId ? `<br><button class="link" data-altern style="padding:4px 0 0">Créer plutôt une denrée « ${esc(opts.alternative.nom)} »</button>` : ''}</div>` : ''}
         ${sugg.length ? `<div class="card"><h4>Déjà dans ton catalogue ?</h4><div class="wrap">${sugg.map((id) => { const x = store.denrees.get(id); return `<button class="chip" data-sugg="${id}">${emo(x)} ${esc(x.nom)}</button>`; }).join('')}</div></div>` : ''}
         ${nv ? `<div class="card"><h4>Nouvelle denrée</h4>
           <label class="field"><span>Nom (sans la marque)</span><input id="f-nom" value="${esc(d.nom)}" placeholder="ex. Spaghetti"></label>
@@ -1259,6 +1304,7 @@ function ligneSheet(opts) {
       q('[data-entame]', () => { f.entame = !f.entame; });
       q('[data-m]', (b) => { f.nouvelleDenree.mode = b.dataset.m; if (b.dataset.m === 'poids' && !f.contenance) f.contenance = 500; });
       q('[data-u]', (b) => { f.nouvelleDenree.unite = b.dataset.u; });
+      q('[data-altern]', () => { f.denreeId = null; f.nouvelleDenree = opts.alternative; opts.alternative = null; const dd = den(f); f.lieu = dd.lieu || defaultsFor(dd.cat2).lieu; if (dd.mode !== 'unite' && !f.contenance) f.contenance = opts.contenance || 500; });
       q('[data-sugg]', (b) => { f.denreeId = b.dataset.sugg; f.nouvelleDenree = null; opts.suggestions = []; const dd = den(f); f.lieu = dd.lieu || defaultsFor(dd.cat2).lieu; if (dd.mode === 'unite') f.nb = opts.nb || 1; });
       const cs = $('#f-cat');
       if (cs) cs.onchange = () => { keep(); const df = defaultsFor(f.nouvelleDenree.cat2); f.lieu = df.lieu; if (!opts.fromScan) { f.nouvelleDenree.mode = df.mode; if (df.mode === 'poids' && !f.contenance) f.contenance = 500; } draw(); };
@@ -1406,7 +1452,13 @@ async function scanFlow() {
   if (exact) return ligneSheet({ ...base, denreeId: exact[0], info: `Reconnu : ${off.nomProduit}` });
   const sugg = all.filter(([, d]) => (off.ciqual && d.ciqual === off.ciqual) || (c2 && d.cat2 === c2)).map(([id]) => id).slice(0, 8);
   const nom = off.nom || cq?.[1] || '';
-  ligneSheet({ ...base, nouvelle: makeNouvelle({ nom, cat2: c2, ciqual: off.ciqual || cq?.[0], contenance: off.contenance, unite: off.unite, nb: off.nb, fromScan: true }), suggestions: sugg });
+  const nouvelle = makeNouvelle({ nom, cat2: c2, ciqual: off.ciqual || cq?.[0], contenance: off.contenance, unite: off.unite, nb: off.nb, fromScan: true });
+  // denrée du catalogue reconnue dans le nom du produit (« Beurre » pour « Beurre AOP doux ») : proposée d'abord
+  const t = nom ? trouverDenree(nom, preparerCandidats(store.denrees, refData() || [])) : null;
+  if (t?.type === 'denree' && store.denrees.get(t.id) && (!c2 || cat2(store.denrees.get(t.id).cat2)?.parent?.id === cat2(c2)?.parent?.id)) {
+    return ligneSheet({ ...base, denreeId: t.id, info: `Reconnu : ${off.nomProduit}`, alternative: nouvelle });
+  }
+  ligneSheet({ ...base, nouvelle, suggestions: sugg });
 }
 
 // Fiche article d'un code-barres inconnu : créée tout de suite, le code sera reconnu au prochain scan
@@ -1594,14 +1646,24 @@ function ticketLigneSheet(a, apres) {
         nb: prev?.nb ?? a.qte ?? 1,
         contenance: prev?.contenance ?? a.contenance ?? null,
         prix: a.prix,
+        modeEdit: a.modeEdit || null, // { mode, unite } choisi à la main
       });
     };
     init();
     const draw = () => {
       const existante = [...store.denrees.entries()].find(([, d]) => norm(d.nom) === norm(f.nom));
       const dx = existante ? existante[1] : null;
-      const mode = dx ? dx.mode : defaultsFor(f.cat2).mode;
-      const u = mode === 'unite' ? 'u' : (dx?.unite || a.unite || defaultsFor(f.cat2).unite);
+      const modeNat = dx ? dx.mode : defaultsFor(f.cat2).mode;
+      const uNat = modeNat === 'unite' ? 'u' : (dx?.unite || a.unite || defaultsFor(f.cat2).unite || 'g');
+      const mode = f.modeEdit?.mode || modeNat;
+      const u = mode === 'unite' ? 'u' : (f.modeEdit?.unite || (uNat === 'u' ? 'g' : uNat));
+      const change = dx && (mode !== modeNat || (mode === 'poids' && u !== uNat));
+      const nLots = change ? store.lotsDe(existante[0]).filter((l) => l.qte > 0).length : 0;
+      const segMode = `<div class="field"><span>Compté</span><div class="seg" id="tl-mode">
+        <button type="button" data-tm="unite" class="${mode === 'unite' ? 'on' : ''}">À l'unité</button>
+        <button type="button" data-tm="g" class="${mode === 'poids' && u === 'g' ? 'on' : ''}">Au poids (g)</button>
+        <button type="button" data-tm="ml" class="${mode === 'poids' && u === 'ml' ? 'on' : ''}">Au volume (ml)</button></div>
+        ${change ? `<p class="hint" style="margin:6px 0 0">« ${esc(dx.nom)} » sera désormais compté ${mode === 'unite' ? 'à l\'unité' : u === 'ml' ? 'au volume' : 'au poids'}${nLots ? ` ; ${nLots} lot${nLots > 1 ? 's' : ''} en stock converti${nLots > 1 ? 's' : ''}` : ''}.</p>` : ''}</div>`;
       s.el.innerHTML = `<div class="sheet-head"><span class="e">${picNom(f.nom, f.cat2)}</span><div><h2>Corriger la ligne</h2><small style="font-family:ui-monospace,monospace">${esc(a.libelle)}</small></div></div>
         <div class="card"><h4>Denrée</h4>
           <label class="field"><span>Nom</span><input id="tl-nom" value="${esc(f.nom)}" placeholder="ex. Spaghetti"></label>
@@ -1612,6 +1674,7 @@ function ticketLigneSheet(a, apres) {
             <span class="grow hint" style="margin:0">${a.iconeChoisie ? 'Choisie à la main' : '« ? » = icône à choisir'}</span><button type="button" class="btn" data-tlico>Changer</button></div></div>
         </div>
         <div class="card"><h4>Quantité et prix</h4>
+          ${segMode}
           <div class="row">
             <label class="field grow"><span>${mode === 'unite' ? 'Unités' : 'Contenants'}</span><input id="tl-nb" inputmode="decimal" value="${num(f.nb, 1).replace(/\s/g, '')}"></label>
             ${mode === 'unite' ? '' : `<label class="field grow"><span>Contenance (${u})</span><input id="tl-ct" inputmode="decimal" value="${f.contenance ?? ''}"></label>`}
@@ -1634,6 +1697,16 @@ function ticketLigneSheet(a, apres) {
         if (modeAvant !== modeApres) { const act = document.activeElement?.id; draw(); if (act) $('#' + act)?.focus(); }
       };
       $('#f-cat').onchange = () => { keep(); draw(); };
+      s.el.querySelectorAll('[data-tm]').forEach((b) => { b.onclick = () => {
+        keep();
+        const m = b.dataset.tm === 'unite' ? { mode: 'unite' } : { mode: 'poids', unite: b.dataset.tm };
+        const etaitUnite = mode === 'unite';
+        f.modeEdit = m;
+        // passage à l'unité → au poids : 1 contenant du poids lu sur le ticket (ex. sac de 1,5 kg)
+        if (etaitUnite && m.mode === 'poids') { f.contenance = f.contenance || a.poids || a.contenance || null; f.nb = 1; }
+        if (!etaitUnite && m.mode === 'unite') f.nb = Math.max(1, Math.round(f.nb || 1));
+        draw();
+      }; });
       s.el.querySelector('[data-tlico]').onclick = () => { keep(); choisirIcone(f.nom || a.libelle, (ic) => { a.iconeChoisie = ic; if (a.cible?.type === 'denree') fixerIcone(a.cible.id, ic); draw(); }); };
       s.el.querySelector('[data-chercher]').onclick = () => { keep(); choisirDenree(a.libelle, (cible) => { a.cible = cible; init(); draw(); }, f.nom); };
       s.el.querySelector('[data-ign]').onclick = () => { if (a.on && a.cible) { a.on = false; apres(); } s.close(); };
@@ -1650,7 +1723,11 @@ function ticketLigneSheet(a, apres) {
           const ref = a.cible?.type === 'ref' ? refAt(a.cible.id) : null;
           a.cible = { type: 'nouvelle', nouvelle: makeNouvelle({ nom: cap(f.nom), cat2: f.cat2, ciqual: ref && norm(ref[1]) === norm(f.nom) ? ref[0] : undefined }) };
         }
-        a.nbEdit = f.nb; a.contEdit = f.contenance; a.prix = f.prix ?? a.prix;
+        if (mode === 'poids' && !(f.contenance > 0)) return toast(`Indique la contenance (${u})`);
+        a.nbEdit = f.nb; a.contEdit = mode === 'poids' ? f.contenance : null; a.prix = f.prix ?? a.prix;
+        const exAp = a.cible?.type === 'denree' ? store.denrees.get(a.cible.id) : null;
+        const natAp = exAp ? exAp.mode : null;
+        a.modeEdit = f.modeEdit && (!exAp || f.modeEdit.mode !== natAp || (f.modeEdit.mode === 'poids' && f.modeEdit.unite !== (exAp.unite || 'g'))) ? f.modeEdit : (exAp ? null : f.modeEdit);
         a.on = true;
         s.close(); apres();
       };
@@ -1673,8 +1750,15 @@ function ligneDepuisTicket(a) {
     if (nouvelle.mode === 'unite') delete nouvelle.unite; else delete nouvelle.poidsUnitaire;
     delete nouvelle.puAuto;
     if (a.unite && nouvelle.mode !== 'unite') nouvelle.unite = a.unite;
+    if (a.modeEdit) {
+      nouvelle.mode = a.modeEdit.mode;
+      if (a.modeEdit.mode === 'unite') { delete nouvelle.unite; nouvelle.poidsUnitaire ||= poidsUnitaireFor(nouvelle.nom, nouvelle.cat2); }
+      else { nouvelle.unite = a.modeEdit.unite; delete nouvelle.poidsUnitaire; }
+    }
   }
-  const d = denreeId ? store.denrees.get(denreeId) : nouvelle;
+  const dBase = denreeId ? store.denrees.get(denreeId) : nouvelle;
+  const changerMode = denreeId && a.modeEdit ? a.modeEdit : null;
+  const d = changerMode ? { ...dBase, mode: changerMode.mode, unite: changerMode.unite } : dBase;
   const l = { denreeId, nouvelleDenree: nouvelle, lieu: d.lieu || defaultsFor(d.cat2).lieu, prix: a.prix, libelle: a.libelle, poidsTotal: null, contenance: null, nb: a.qte || 1 };
   if (d.mode === 'unite') {
     if (a.nbParLot) l.nb = (a.qte || 1) * a.nbParLot;
@@ -1689,6 +1773,7 @@ function ligneDepuisTicket(a) {
     if (a.contEdit > 0) l.contenance = a.contEdit;
   }
   if (a.nbEdit > 0) l.nb = a.nbEdit;
+  if (changerMode) l.changerMode = changerMode;
   return l;
 }
 
@@ -1978,6 +2063,24 @@ function migrerCategories() {
   }
 }
 
+// Photo de ticket partagée depuis la galerie (menu « Partager » d'Android) : entrée de stock + lecture directe
+async function lirePartage() {
+  if (!new URLSearchParams(location.search).has('partage')) return;
+  history.replaceState(history.state, '', location.pathname);
+  try {
+    const c = await caches.open('reflex-partage');
+    const r = await c.match('./partage-ticket');
+    if (!r) return toast('Aucune image reçue');
+    await c.delete('./partage-ticket');
+    const blob = await r.blob();
+    const file = new File([blob], decodeURIComponent(r.headers.get('x-nom') || 'ticket.jpg'), { type: blob.type || 'image/jpeg' });
+    // attendre la fin de la connexion et du chargement du stock (le ticket se rapproche du catalogue)
+    await new Promise((ok) => { const t0 = Date.now(); const f = () => ((store.pret() && !$('#login:not([hidden])')) || Date.now() - t0 > 60000 ? ok() : setTimeout(f, 100)); f(); });
+    openEntree();
+    setTimeout(() => ticketFlow(file), 250);
+  } catch (e) { console.error(e); toast('Impossible de lire l\'image partagée'); }
+}
+
 // Envois déjà traités depuis plus de 30 jours : retirés (Macroc a gardé sa propre trace)
 let purgeFaite = false;
 function purgerDemandes() {
@@ -1995,6 +2098,7 @@ function init() {
   };
   lireHash();
   window.addEventListener('hashchange', lireHash);
+  lirePartage();
   $('#tabs').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'fab') return openEntree();
